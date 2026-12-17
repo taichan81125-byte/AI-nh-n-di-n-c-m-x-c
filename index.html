@@ -1,0 +1,2243 @@
+<!--
+╔══════════════════════════════════════════════════════════════════════╗
+║  AI ĐỌC CẢM XÚC – Trải nghiệm mô phỏng nhận diện cảm xúc        ║
+║                                                                      ║
+║  HƯỚNG DẪN CHẠY OFFLINE (khi mạng yếu tại sự kiện):                ║
+║                                                                      ║
+║  1. Tải thư viện MediaPipe Tasks Vision (phiên bản 0.10.14):        ║
+║     - Vào: https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/ ║
+║     - Tải file: vision_bundle.mjs                                   ║
+║     - Tạo thư mục "wasm" cùng cấp, tải các file .js và .wasm       ║
+║       từ thư mục wasm/ trên CDN vào đó.                             ║
+║                                                                      ║
+║  2. Tải file model face_landmarker.task:                             ║
+║     https://storage.googleapis.com/mediapipe-models/                 ║
+║       face_landmarker/face_landmarker/float16/1/face_landmarker.task ║
+║     Đặt file vào cùng thư mục với index.html.                       ║
+║                                                                      ║
+║  3. Cấu trúc thư mục:                                               ║
+║     📁 thu-muc-du-an/                                                ║
+║       ├── index.html                                                 ║
+║       ├── face_landmarker.task                                       ║
+║       ├── vision_bundle.mjs                                          ║
+║       └── 📁 wasm/                                                   ║
+║           ├── vision_wasm_internal.js                                ║
+║           └── vision_wasm_internal.wasm                              ║
+║                                                                      ║
+║  4. Chạy local server (webcam cần HTTPS hoặc localhost):             ║
+║     - Python:  python -m http.server 8000                            ║
+║     - Node.js: npx serve .                                          ║
+║     - Mở: http://localhost:8000                                      ║
+║                                                                      ║
+║  Code ưu tiên đường dẫn LOCAL trước, nếu lỗi tự động dùng CDN.     ║
+╚══════════════════════════════════════════════════════════════════════╝
+-->
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="Trải nghiệm mô phỏng AI nhận diện cảm xúc qua khuôn mặt - hoạt động giáo dục tương tác">
+<title>AI Đọc Cảm Xúc – Trải nghiệm mô phỏng nhận diện cảm xúc</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* ========== BIẾN CSS ========== */
+:root {
+  --bg:#080d1a;--bg2:#0f1629;--bg3:#161e35;--bg4:#1e2a4a;
+  --surface:rgba(15,22,41,.85);--surface2:rgba(22,30,53,.9);
+  --text:#edf0f7;--text2:#8b98b5;--text3:#5a6885;
+  --border:rgba(255,255,255,.06);--border2:rgba(255,255,255,.1);--border3:rgba(255,255,255,.15);
+  --happy:#f0c935;--surprised:#e8802a;--angry:#e04848;--sad:#4a8ef5;--neutral:#7c8ba8;
+  --happy-bg:rgba(240,201,53,.1);--surprised-bg:rgba(232,128,42,.1);
+  --angry-bg:rgba(224,72,72,.1);--sad-bg:rgba(74,142,245,.1);--neutral-bg:rgba(124,139,168,.08);
+  --accent:#7c8cf8;--accent2:#a78bfa;--accent-glow:rgba(124,140,248,.25);
+  --gradient-primary:linear-gradient(135deg,#6366f1,#8b5cf6,#a855f7);
+  --gradient-surface:linear-gradient(145deg,rgba(22,30,53,.95),rgba(12,17,32,.98));
+  --radius:10px;--radius2:14px;--radius3:20px;
+  --shadow:0 4px 32px rgba(0,0,0,.5);--shadow2:0 8px 40px rgba(0,0,0,.45);
+  --font:'Inter',system-ui,-apple-system,sans-serif;
+  --transition:.3s cubic-bezier(.4,0,.2,1);
+  --mono:'SF Mono','Cascadia Code','Consolas',monospace;
+}
+/* ========== RESET ========== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{font-size:16px;-webkit-text-size-adjust:100%;height:100%;width:100%;overflow:hidden}
+body{font-family:var(--font);background:var(--bg);color:var(--text);overflow:hidden;height:100%;width:100%;line-height:1.55;margin:0;padding:0;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+button{font-family:var(--font);cursor:pointer;border:none;outline:none;-webkit-tap-highlight-color:transparent}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(124,140,248,.2);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:rgba(124,140,248,.35)}
+/* ========== TIỆN ÍCH ========== */
+.hidden{display:none!important}
+.screen{position:fixed;inset:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1;opacity:0;pointer-events:none;transition:opacity .5s ease;overflow:hidden}
+.screen.active{opacity:1;pointer-events:auto;display:flex}
+.screen:not(.active){display:none!important}
+.glass{background:rgba(15,22,41,.75);backdrop-filter:blur(24px) saturate(1.2);-webkit-backdrop-filter:blur(24px) saturate(1.2);border:1px solid var(--border2);border-radius:var(--radius3);box-shadow:var(--shadow2)}
+/* ========== ICON SYSTEM (SVG inline) ========== */
+.icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.icon svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon-sm{font-size:14px}.icon-md{font-size:18px}.icon-lg{font-size:24px}
+/* ========== MÀN HÌNH CHÀO ========== */
+#welcome{z-index:10;background:var(--bg);position:relative}
+#welcome::before{content:'';position:absolute;inset:0;background:
+  radial-gradient(ellipse 60% 50% at 50% 0%,rgba(99,102,241,.12) 0%,transparent 70%),
+  radial-gradient(ellipse 40% 40% at 20% 80%,rgba(139,92,246,.08) 0%,transparent 60%),
+  radial-gradient(ellipse 40% 40% at 80% 70%,rgba(168,85,247,.06) 0%,transparent 60%);
+  pointer-events:none;animation:ambientShift 20s ease-in-out infinite alternate}
+@keyframes ambientShift{0%{opacity:.8}50%{opacity:1}100%{opacity:.7}}
+.welcome-card{text-align:center;padding:56px 64px;max-width:620px;width:90%;position:relative}
+.welcome-card::before{content:'';position:absolute;top:-1px;left:20%;right:20%;height:1px;background:linear-gradient(90deg,transparent,rgba(124,140,248,.4),transparent)}
+.welcome-card .logo{width:72px;height:72px;margin:0 auto 20px;display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);border-radius:22px;box-shadow:0 8px 32px rgba(99,102,241,.35);animation:float 4s ease-in-out infinite;position:relative}
+.welcome-card .logo::after{content:'';position:absolute;inset:-4px;border-radius:26px;background:var(--gradient-primary);opacity:.2;filter:blur(12px);z-index:-1}
+.welcome-card .logo svg{width:36px;height:36px;stroke:#fff;fill:none;stroke-width:1.8}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.welcome-card h1{font-size:clamp(26px,3.8vw,38px);font-weight:800;background:linear-gradient(135deg,#c7d2fe,#e0e7ff,#ddd6fe);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:6px;letter-spacing:-.02em}
+.welcome-card .subtitle{font-size:clamp(13px,1.8vw,16px);color:var(--text2);margin-bottom:36px;font-weight:400}
+.feature-list{text-align:left;margin-bottom:32px}
+.feature-list li{list-style:none;padding:10px 0;font-size:14px;color:var(--text2);display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid rgba(255,255,255,.04)}
+.feature-list li:last-child{border-bottom:none}
+.feature-list li .fl-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(124,140,248,.1);color:var(--accent)}
+.feature-list li .fl-icon svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2}
+.privacy-note{display:flex;align-items:center;gap:12px;padding:14px 18px;background:rgba(74,142,245,.06);border:1px solid rgba(74,142,245,.12);border-radius:var(--radius);margin-bottom:36px;font-size:13px;color:var(--text2);text-align:left}
+.privacy-note .lock{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(74,142,245,.1);color:var(--sad)}
+.privacy-note .lock svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2}
+.btn-start{padding:16px 44px;font-size:16px;font-weight:600;color:#fff;background:var(--gradient-primary);border-radius:50px;box-shadow:0 4px 24px rgba(99,102,241,.35);transition:all .3s ease;display:inline-flex;align-items:center;gap:10px;margin:0 auto;letter-spacing:.01em;position:relative;overflow:hidden}
+.btn-start::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.15),transparent);opacity:0;transition:opacity .3s}
+.btn-start:hover{transform:translateY(-2px);box-shadow:0 8px 36px rgba(99,102,241,.45)}
+.btn-start:hover::before{opacity:1}
+.btn-start:active{transform:scale(.97)}
+.btn-start svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2}
+.shortcuts-hint{margin-top:28px;font-size:11px;color:var(--text3);letter-spacing:.02em}
+.shortcuts-hint kbd{display:inline-block;padding:2px 7px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:4px;font-family:var(--mono);font-size:10px;color:var(--text2);margin:0 2px}
+/* ========== MÀN HÌNH TẢI ========== */
+#loading{z-index:9;background:var(--bg)}
+.loading-box{text-align:center}
+.spinner{width:48px;height:48px;border:3px solid rgba(124,140,248,.15);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 24px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-box p{font-size:16px;color:var(--text2);font-weight:500}
+.loading-box .sub{font-size:13px;color:var(--text3);margin-top:8px;font-weight:400}
+/* ========== MÀN HÌNH HIỆU CHUẨN ========== */
+#calibration{z-index:8;background:rgba(8,13,26,.94);backdrop-filter:blur(12px)}
+.calib-box{text-align:center;max-width:480px;padding:44px}
+.calib-box h2{font-size:24px;font-weight:700;margin-bottom:10px;letter-spacing:-.01em}
+.calib-box p{color:var(--text2);margin-bottom:28px;font-size:15px}
+.calib-ring{width:110px;height:110px;border-radius:50%;border:4px solid var(--bg3);position:relative;margin:0 auto 20px;background:rgba(124,140,248,.04)}
+.calib-ring-fill{position:absolute;inset:-4px;border-radius:50%;border:4px solid transparent;border-top-color:var(--accent);transition:transform .1s linear}
+.calib-emoji{font-size:42px;line-height:102px}
+.calib-status{font-size:13px;color:var(--accent);min-height:24px;font-weight:500}
+/* ========== MÀN HÌNH CHÍNH ========== */
+#main{z-index:5;display:grid;grid-template-rows:auto 1fr auto;padding:0;opacity:0;pointer-events:none;width:100%;height:100%;overflow:hidden;background:var(--bg)}
+#main.active{opacity:1;pointer-events:auto;display:grid!important}
+/* --- Thanh trên --- */
+.topbar{display:flex;align-items:center;gap:6px;padding:6px 12px;background:rgba(15,22,41,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);flex-shrink:0;z-index:10}
+.tab-group{display:flex;gap:3px;flex:1}
+.tab-btn{padding:9px 18px;font-size:13px;font-weight:500;color:var(--text3);background:transparent;border-radius:8px;transition:all .2s;display:flex;align-items:center;gap:7px;letter-spacing:.01em}
+.tab-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;opacity:.7;transition:opacity .2s}
+.tab-btn:hover{background:rgba(255,255,255,.04);color:var(--text2)}
+.tab-btn:hover svg{opacity:1}
+.tab-btn.active{background:rgba(124,140,248,.12);color:#c7d2fe;font-weight:600}
+.tab-btn.active svg{opacity:1;stroke:#c7d2fe}
+.ctrl-group{display:flex;gap:4px}
+.ctrl-btn{width:38px;height:38px;display:flex;align-items:center;justify-content:center;color:var(--text3);background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:8px;transition:all .2s;position:relative}
+.ctrl-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2}
+.ctrl-btn:hover{background:rgba(255,255,255,.06);color:var(--text2);border-color:var(--border2)}
+.ctrl-btn.accent{background:rgba(99,102,241,.15);color:var(--accent);border-color:rgba(99,102,241,.25)}
+.ctrl-btn.accent:hover{background:rgba(99,102,241,.25)}
+.ctrl-btn .tooltip{position:absolute;bottom:-34px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;background:var(--bg4);padding:4px 10px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .2s;border:1px solid var(--border);color:var(--text2);z-index:20}
+.ctrl-btn:hover .tooltip{opacity:1}
+/* --- Khu vực nội dung --- */
+.content{display:grid;grid-template-columns:1fr 400px;gap:12px;padding:12px;overflow:hidden;min-height:0}
+/* --- Video --- */
+.video-col{display:flex;flex-direction:column;gap:8px;min-height:0}
+.video-wrap{position:relative;border-radius:var(--radius2);overflow:hidden;border:2px solid var(--neutral);transition:border-color var(--transition);background:#000;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 24px rgba(0,0,0,.4)}
+.video-wrap video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+.video-wrap canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);pointer-events:none}
+.video-label{position:absolute;top:10px;left:10px;padding:4px 10px;background:rgba(0,0,0,.6);backdrop-filter:blur(8px);border-radius:6px;font-size:11px;color:rgba(255,255,255,.8);font-weight:500;z-index:2;display:flex;align-items:center;gap:5px;border:1px solid rgba(255,255,255,.08)}
+.video-label svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
+.video-label .rec-dot{width:6px;height:6px;border-radius:50%;background:#ef4444;animation:recPulse 1.5s ease-in-out infinite}
+@keyframes recPulse{0%,100%{opacity:1}50%{opacity:.3}}
+.video-warning{position:absolute;bottom:0;left:0;right:0;padding:8px 16px;background:rgba(0,0,0,.75);backdrop-filter:blur(8px);font-size:13px;color:var(--happy);text-align:center;z-index:2;display:none;font-weight:500}
+.video-warning.show{display:block}
+.suggestions{font-size:13px;color:var(--text3);padding:7px 12px;background:rgba(15,22,41,.6);border:1px solid var(--border);border-radius:8px;text-align:center;flex-shrink:0;min-height:34px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:400}
+.suggestions svg{width:14px;height:14px;stroke:var(--accent);fill:none;stroke-width:2;flex-shrink:0}
+/* --- Panel bên phải --- */
+.info-col{display:flex;flex-direction:column;gap:10px;overflow-y:auto;min-height:0;padding-right:2px}
+/* Emotion Hero – High-Tech Biometric Avatar */
+.emotion-hero{text-align:center;padding:18px 16px;border-radius:var(--radius2);background:var(--surface);border:1px solid var(--border);transition:all var(--transition);position:relative;overflow:hidden}
+.emotion-hero::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent)}
+.emoji-wrapper{position:relative;width:72px;height:72px;margin:0 auto;display:flex;align-items:center;justify-content:center}
+.emoji-glow{position:absolute;inset:4px;border-radius:50%;opacity:.35;filter:blur(18px);transition:background .4s ease,opacity .4s ease;pointer-events:none}
+.emotion-hero .emoji{display:flex;align-items:center;justify-content:center;width:64px;height:64px;position:relative;z-index:1;transition:transform .3s ease}
+.emotion-hero .emoji svg{width:60px;height:60px;filter:drop-shadow(0 4px 14px rgba(0,0,0,.4));transition:all .3s ease}
+.emotion-hero .name{font-size:clamp(20px,2.5vw,26px);font-weight:700;margin-top:6px;transition:color var(--transition);letter-spacing:-.01em}
+.emotion-hero .confidence{font-size:12px;color:var(--text3);margin-top:3px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+
+/* Thanh cảm xúc – Sleek Indicators */
+.bars-card{padding:14px 16px;border-radius:var(--radius2);background:var(--surface);border:1px solid var(--border)}
+.bars-card h3{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.bar-row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.bar-row:last-child{margin-bottom:0}
+.bar-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;box-shadow:0 0 8px currentColor;transition:transform .2s ease}
+.bar-row:hover .bar-dot{transform:scale(1.25)}
+.bar-label{width:84px;font-size:12px;font-weight:500;flex-shrink:0;color:var(--text2);letter-spacing:.2px}
+.bar-track{flex:1;height:6px;background:rgba(255,255,255,.04);border-radius:3px;overflow:hidden;position:relative}
+.bar-fill{height:100%;border-radius:3px;transition:width .3s ease,background .3s ease;min-width:2px}
+.bar-pct{width:38px;text-align:right;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text3);flex-shrink:0;font-family:var(--mono)}
+
+/* ========== CHẾ ĐỘ KHÁM PHÁ ========== */
+.explore-tips{padding:16px;border-radius:var(--radius2);background:var(--surface);border:1px solid var(--border)}
+.explore-tips h3{font-size:11px;font-weight:600;margin-bottom:12px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px;display:flex;align-items:center;gap:8px}
+.explore-tips h3 svg{width:14px;height:14px;stroke:var(--accent);fill:none;stroke-width:2}
+.tip-cards{display:flex;flex-direction:column;gap:6px}
+.tip-card{padding:10px 14px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--text2);cursor:default;transition:all .2s;display:flex;align-items:center;gap:10px;line-height:1.45}
+.tip-card:hover{background:rgba(255,255,255,.04);border-color:var(--border2);color:var(--text)}
+.tc-tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0}
+.tc-tag.tc-happy{background:rgba(251,191,36,.12);color:var(--happy);border:1px solid rgba(251,191,36,.25)}
+.tc-tag.tc-surprised{background:rgba(249,115,22,.12);color:var(--surprised);border:1px solid rgba(249,115,22,.25)}
+.tc-tag.tc-angry{background:rgba(239,68,68,.12);color:var(--angry);border:1px solid rgba(239,68,68,.25)}
+.tc-tag.tc-sad{background:rgba(59,130,246,.12);color:var(--sad);border:1px solid rgba(59,130,246,.25)}
+.tc-tag.tc-test{background:rgba(129,140,248,.12);color:var(--accent);border:1px solid rgba(129,140,248,.25)}
+
+/* ========== CHẾ ĐỘ THỬ THÁCH ========== */
+.challenge-card{padding:20px;border-radius:var(--radius2);background:var(--surface);border:1px solid var(--border)}
+.ch-ready-icon{width:48px;height:48px;border-radius:14px;background:rgba(99,102,241,.12);color:var(--accent);display:flex;align-items:center;justify-content:center;margin:0 auto 14px}
+.ch-ready-icon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2}
+.ch-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding:10px 14px;background:rgba(255,255,255,.02);border-radius:8px;border:1px solid var(--border)}
+.ch-meta-label{display:block;font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;font-weight:600;margin-bottom:2px}
+.ch-timer{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent);font-family:var(--mono);line-height:1}
+.ch-score{font-size:20px;font-weight:700;color:var(--happy);line-height:1}
+.ch-target{text-align:center;padding:18px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:16px}
+.target-icon-wrap{width:56px;height:56px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center}
+.target-icon-wrap svg{width:52px;height:52px}
+.ch-target .target-label{font-size:16px;font-weight:700;display:block}
+.ch-hold{margin-bottom:14px}
+.ch-hold-label{font-size:11px;color:var(--text2);margin-bottom:6px;font-weight:500;display:flex;justify-content:space-between}
+.ch-hold-track{height:6px;background:rgba(255,255,255,.04);border-radius:3px;overflow:hidden}
+.ch-hold-fill{height:100%;background:var(--gradient-primary);border-radius:3px;transition:width .1s linear;width:0}
+.ch-btns{display:flex;gap:8px}
+.ch-btn{flex:1;padding:11px;font-size:13px;font-weight:600;border-radius:8px;transition:all .2s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.ch-btn-skip{background:rgba(255,255,255,.04);color:var(--text2);border:1px solid var(--border)}
+.ch-btn-skip:hover{background:rgba(255,255,255,.07);border-color:var(--border2)}
+.ch-btn-start{background:var(--gradient-primary);color:#fff;border:none}
+.ch-btn-start:hover{opacity:.9;transform:translateY(-1px)}
+.ch-result{text-align:center;padding:24px}
+.ch-result .final-score{font-size:44px;font-weight:800;color:var(--happy);font-family:var(--mono)}
+.ch-result .final-label{font-size:14px;color:var(--text2);margin-bottom:12px;font-weight:500}
+.highscores{margin-top:10px;padding:12px 14px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--radius)}
+.highscores h4{font-size:11px;color:var(--text3);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+.highscores h4 button{font-size:10px;color:var(--text3);background:none;text-decoration:none;opacity:.6;transition:opacity .2s;cursor:pointer}
+.highscores h4 button:hover{opacity:1;color:var(--angry)}
+.hs-row{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;color:var(--text2)}
+.hs-row .rank{color:var(--accent);font-weight:700;width:24px;font-family:var(--mono)}
+
+/* ========== CHẾ ĐỘ GIÁO DỤC – Premium Overhaul ========== */
+.edu-section{padding:16px;border-radius:var(--radius2);background:var(--gradient-surface);border:1px solid var(--border);box-shadow:0 2px 16px rgba(0,0,0,.2);position:relative;overflow:hidden;margin-bottom:10px}
+.edu-section:last-child{margin-bottom:0}
+.edu-section::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(124,140,248,.2),transparent)}
+.edu-section h3{font-size:11px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;color:var(--text2);text-transform:uppercase;letter-spacing:.8px}
+.edu-section h3 svg{width:14px;height:14px;stroke:var(--accent);fill:none;stroke-width:2}
+.edu-section h3 .tag{font-size:9px;font-weight:600;padding:3px 8px;border-radius:10px;background:rgba(124,140,248,.08);color:var(--accent);text-transform:uppercase;letter-spacing:.6px;border:1px solid rgba(124,140,248,.12)}
+.edu-toggle{display:flex;align-items:center;gap:10px;padding:10px 12px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:8px;cursor:pointer;transition:all .2s;font-size:12px;color:var(--text2)}
+.edu-toggle:hover{background:rgba(255,255,255,.04);border-color:var(--border2);color:var(--text)}
+.edu-toggle input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:10px;background:var(--bg3);border:1px solid var(--border2);position:relative;cursor:pointer;transition:all .2s;flex-shrink:0}
+.edu-toggle input[type="checkbox"]::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--text3);transition:all .2s}
+.edu-toggle input[type="checkbox"]:checked{background:rgba(99,102,241,.35);border-color:var(--accent)}
+.edu-toggle input[type="checkbox"]:checked::after{left:18px;background:#c7d2fe}
+
+/* Mesh Pills – Refined */
+.mesh-pills{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px}
+.mesh-pill{padding:5px 11px;border-radius:6px;background:rgba(255,255,255,.03);border:1px solid var(--border);color:var(--text3);font-size:11px;font-weight:500;transition:all .2s;cursor:pointer;display:flex;align-items:center;gap:6px}
+.pill-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.6}
+.mesh-pill:hover{background:rgba(255,255,255,.05);color:var(--text2);border-color:var(--border2)}
+.mesh-pill.active{background:rgba(99,102,241,.12);color:var(--accent);border-color:rgba(99,102,241,.3)}
+.mesh-pill.active .pill-dot{opacity:1;box-shadow:0 0 6px currentColor}
+
+/* Expression Guides – Refined */
+.guide-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:10px}
+.guide-tab{padding:8px 4px;text-align:center;border-radius:8px;background:rgba(255,255,255,.02);border:1px solid var(--border);color:var(--text3);font-size:11px;font-weight:500;transition:all .2s;cursor:pointer;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:6px}
+.guide-tab-indicator{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.guide-tab-indicator.angry{background:var(--angry);box-shadow:0 0 6px rgba(239,68,68,.5)}
+.guide-tab-indicator.sad{background:var(--sad);box-shadow:0 0 6px rgba(59,130,246,.5)}
+.guide-tab-indicator.happy{background:var(--happy);box-shadow:0 0 6px rgba(251,191,36,.5)}
+.guide-tab-indicator.surprised{background:var(--surprised);box-shadow:0 0 6px rgba(249,115,22,.5)}
+.guide-tab:hover{background:rgba(255,255,255,.04);color:var(--text2)}
+.guide-tab.active{transform:none;font-weight:600}
+.guide-tab[data-guide="angry"].active{color:var(--angry);background:rgba(224,72,72,.08);border-color:rgba(224,72,72,.25)}
+.guide-tab[data-guide="sad"].active{color:var(--sad);background:rgba(74,142,245,.08);border-color:rgba(74,142,245,.25)}
+.guide-tab[data-guide="happy"].active{color:var(--happy);background:rgba(240,201,53,.08);border-color:rgba(240,201,53,.25)}
+.guide-tab[data-guide="surprised"].active{color:var(--surprised);background:rgba(232,128,42,.08);border-color:rgba(232,128,42,.25)}
+.guide-detail{background:rgba(255,255,255,.02);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--text2);line-height:1.65;border:1px solid var(--border);border-left:3px solid var(--accent)}
+.guide-detail ul{margin:6px 0 0 16px;padding:0}
+.guide-detail li{margin-bottom:4px;color:var(--text2)}
+.guide-detail li strong{color:var(--text)}
+
+/* Sim buttons */
+.sim-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.guide-detail ul{margin:6px 0 0 16px;padding:0}
+.guide-detail li{margin-bottom:3px;color:var(--text2)}
+.guide-detail li strong{color:var(--text)}
+
+/* FACS Zones – Refined */
+.zone-grid{display:flex;flex-direction:column;gap:6px}
+.zone-card{background:rgba(255,255,255,.02);border-radius:8px;padding:10px 12px;border:1px solid var(--border);transition:border-color .2s}
+.zone-card:hover{border-color:var(--border2)}
+.zone-title{font-size:10px;font-weight:600;color:var(--text3);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase;letter-spacing:.6px}
+.zone-title svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2;opacity:.5}
+.bs-sublist{display:flex;flex-direction:column;gap:4px}
+.bs-item{display:flex;align-items:center;gap:6px;font-size:11px}
+.bs-item .bs-name{flex:1;color:var(--text3);display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.bs-item .bs-au{font-size:9px;color:var(--text3);background:rgba(255,255,255,.04);padding:1px 5px;border-radius:3px;font-family:var(--mono);border:1px solid rgba(255,255,255,.04)}
+.bs-item .bs-bar{width:56px;height:4px;background:rgba(255,255,255,.04);border-radius:2px;overflow:hidden}
+.bs-item .bs-fill{height:100%;border-radius:2px;transition:width .2s ease,background .2s ease}
+.bs-item .bs-val{width:30px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;font-size:10px;font-family:var(--mono)}
+
+/* Explain Box – Refined */
+.explain-box{padding:14px;background:rgba(255,255,255,.02);border-radius:8px;font-size:12px;color:var(--text2);line-height:1.6;border:1px solid var(--border);position:relative;overflow:hidden}
+.explain-box::before{content:'';position:absolute;top:0;left:0;bottom:0;width:2px;background:var(--accent);border-radius:2px}
+
+/* Ethics & Info Cards – Refined */
+.info-cards{display:flex;flex-direction:column;gap:6px}
+.info-card{padding:12px 14px;background:rgba(255,255,255,.02);border-radius:8px;font-size:12px;color:var(--text2);line-height:1.6;display:flex;gap:12px;border:1px solid var(--border);transition:border-color .2s}
+.info-card:hover{border-color:var(--border2)}
+.info-card .ic-num{font-size:11px;font-weight:700;color:var(--accent);flex-shrink:0;width:24px;height:24px;border-radius:6px;background:rgba(124,140,248,.08);display:flex;align-items:center;justify-content:center;font-family:var(--mono);border:1px solid rgba(124,140,248,.12)}
+.info-card strong{color:var(--text)}
+
+/* Interactive Discussion Accordion – Refined */
+.discuss-cards{display:flex;flex-direction:column;gap:5px}
+.discuss-item{background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:12px;transition:all .2s}
+.discuss-item:hover{border-color:var(--border2)}
+.discuss-item summary{font-weight:500;color:var(--text2);cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;line-height:1.5}
+.discuss-item summary::-webkit-details-marker{display:none}
+.discuss-item summary::after{content:'';width:16px;height:16px;flex-shrink:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235a6885' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");transition:transform .2s}
+.discuss-item[open] summary::after{transform:rotate(180deg)}
+.discuss-item[open] summary{color:var(--accent)}
+.discuss-ans{margin-top:10px;padding-top:8px;border-top:1px solid var(--border);color:var(--text3);line-height:1.6;font-size:12px}
+/* ========== THANH DƯỚI ========== */
+.bottombar{padding:5px 14px;background:rgba(15,22,41,.9);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text3);flex-shrink:0}
+.bottombar kbd{display:inline-block;padding:1px 5px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:3px;font-family:var(--mono);font-size:10px;color:var(--text3);margin:0 1px}
+/* ========== MODAL LỖI ========== */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(8px);z-index:50;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .3s}
+.modal-overlay.show{opacity:1;pointer-events:auto}
+.modal-box{max-width:460px;width:90%;padding:36px;text-align:center}
+.modal-box .modal-icon{width:56px;height:56px;margin:0 auto 16px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(224,72,72,.1);color:var(--angry)}
+.modal-box .modal-icon svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:2}
+.modal-box h2{font-size:20px;font-weight:700;margin-bottom:8px;letter-spacing:-.01em}
+.modal-box p{color:var(--text2);font-size:14px;margin-bottom:6px;line-height:1.5}
+.modal-box .fix{background:rgba(255,255,255,.03);padding:12px;border-radius:8px;font-size:12px;color:var(--text2);margin:14px 0;text-align:left;border:1px solid var(--border);line-height:1.5}
+.modal-btns{display:flex;gap:8px;margin-top:20px;justify-content:center;flex-wrap:wrap}
+.modal-btn{padding:11px 22px;font-size:13px;font-weight:600;border-radius:8px;transition:all .2s}
+.modal-btn-primary{background:var(--gradient-primary);color:#fff}
+.modal-btn-primary:hover{transform:translateY(-1px);box-shadow:0 4px 16px rgba(99,102,241,.3)}
+.modal-btn-secondary{background:rgba(255,255,255,.04);color:var(--text2);border:1px solid var(--border)}
+.modal-btn-secondary:hover{background:rgba(255,255,255,.07);border-color:var(--border2)}
+/* ========== MÔ PHỎNG ========== */
+.sim-bar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius2)}
+.sim-btn{padding:10px 18px;font-size:14px;font-weight:500;border-radius:8px;background:rgba(255,255,255,.03);color:var(--text2);transition:all .2s;display:flex;align-items:center;gap:8px;border:1px solid var(--border)}
+.sim-btn:hover{background:rgba(255,255,255,.06);color:var(--text);border-color:var(--border2)}
+.sim-btn.active{border-color:var(--accent);background:rgba(99,102,241,.1);color:var(--accent)}
+/* ========== BẢNG DEBUG ========== */
+#debug{position:fixed;top:0;right:0;width:340px;height:100vh;background:rgba(8,13,26,.96);backdrop-filter:blur(16px);border-left:1px solid var(--border2);z-index:100;overflow-y:auto;padding:14px;font-size:11px;font-family:var(--mono);color:#8be9fd;transform:translateX(100%);transition:transform .3s ease}
+#debug.show{transform:translateX(0)}
+#debug h4{color:var(--accent);font-size:10px;margin:10px 0 4px;font-family:var(--font);text-transform:uppercase;letter-spacing:1.2px;font-weight:600}
+#debug .d-row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.03)}
+#debug .d-row .d-k{color:#6272a4;font-size:10px}
+#debug .d-row .d-v{color:#f8f8f2;font-weight:600;font-size:10px}
+#debug .d-bar{height:4px;background:rgba(255,255,255,.04);border-radius:2px;margin-top:2px}
+#debug .d-bar-fill{height:100%;border-radius:2px;transition:width .15s}
+/* ========== CONFETTI ========== */
+#confetti{position:fixed;inset:0;z-index:60;pointer-events:none}
+/* ========== HOẠT ẢNH ========== */
+@keyframes fadeInUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes celebrate{0%{transform:scale(1) rotate(0)}25%{transform:scale(1.12) rotate(-4deg)}75%{transform:scale(1.12) rotate(4deg)}100%{transform:scale(1) rotate(0)}}
+.anim-in{animation:fadeInUp .35s ease both}
+.anim-pulse{animation:pulse .5s ease}
+.anim-celebrate{animation:celebrate .45s ease}
+/* ========== RESPONSIVE ========== */
+@media(max-width:960px){
+  .content{grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) auto}
+  .info-col{max-height:45vh}
+  .tab-btn{padding:8px 12px;font-size:12px}
+}
+@media(max-width:600px){
+  .welcome-card{padding:28px 24px}
+  .content{padding:8px;gap:8px}
+}
+/* ========== REDUCED MOTION ========== */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.15s!important}
+  #welcome::before{animation:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ===== MÀN HÌNH CHÀO ===== -->
+<section id="welcome" class="screen active">
+  <div class="welcome-card glass">
+    <div class="logo">
+      <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/><line x1="10" y1="24" x2="14" y2="24"/><path d="M12 6v4l2 2"/></svg>
+    </div>
+    <h1>AI Đọc Cảm Xúc</h1>
+    <p class="subtitle">Trải nghiệm mô phỏng nhận diện cảm xúc bằng trí tuệ nhân tạo</p>
+    <ul class="feature-list">
+      <li>
+        <span class="fl-icon"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>
+        Trải nghiệm cách AI "nhìn" khuôn mặt và đoán cảm xúc của bạn
+      </li>
+      <li>
+        <span class="fl-icon"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
+        Khám phá điểm mạnh, giới hạn và thiên lệch của công nghệ
+      </li>
+      <li>
+        <span class="fl-icon"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+        Hoàn toàn xử lý trên thiết bị – không gửi hay lưu hình ảnh
+      </li>
+    </ul>
+    <div class="privacy-note">
+      <span class="lock"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+      <span>Cam kết quyền riêng tư: Toàn bộ xử lý diễn ra ngay trên trình duyệt. Không gửi, lưu hay ghi lại bất kỳ hình ảnh hoặc video nào.</span>
+    </div>
+    <button class="btn-start" id="btnStart"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg> Bắt đầu trải nghiệm</button>
+    <p class="shortcuts-hint">Phím tắt: <kbd>F</kbd> Toàn màn hình &nbsp;|&nbsp; <kbd>D</kbd> Debug &nbsp;|&nbsp; <kbd>M</kbd> Âm thanh</p>
+  </div>
+</section>
+
+<!-- ===== MÀN HÌNH TẢI MODEL ===== -->
+<section id="loading" class="screen">
+  <div class="loading-box">
+    <div class="spinner"></div>
+    <p id="loadingText">Đang tải mô hình AI...</p>
+    <p class="sub" id="loadingSub">Lần đầu có thể mất 10–30 giây</p>
+  </div>
+</section>
+
+<!-- ===== MÀN HÌNH HIỆU CHUẨN ===== -->
+<section id="calibration" class="screen">
+  <div class="calib-box glass">
+    <h2>Hiệu chuẩn gương mặt</h2>
+    <p>Hãy giữ gương mặt <strong>bình thường, thư giãn</strong> và nhìn thẳng vào camera</p>
+    <div class="calib-ring">
+      <div class="calib-ring-fill" id="calibRing"></div>
+      <div class="calib-emoji" id="calibIcon">
+        <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><line x1="9" y1="15" x2="15" y2="15" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+    <p class="calib-status" id="calibStatus">Đang chuẩn bị...</p>
+  </div>
+</section>
+
+<!-- ===== MÀN HÌNH CHÍNH ===== -->
+<section id="main" class="screen">
+  <!-- Thanh trên -->
+  <header class="topbar">
+    <div class="tab-group">
+      <button class="tab-btn active" data-mode="explore">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        <span>Khám phá</span>
+      </button>
+      <button class="tab-btn" data-mode="challenge">
+        <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>Thử thách</span>
+      </button>
+      <button class="tab-btn" data-mode="edu">
+        <svg viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>AI nhìn thấy gì?</span>
+      </button>
+    </div>
+    <div class="ctrl-group">
+      <button class="ctrl-btn" id="btnMute" title="Tắt/bật âm thanh (M)">
+        <svg viewBox="0 0 24 24" id="iconMute"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <span class="tooltip">Âm thanh (M)</span>
+      </button>
+      <button class="ctrl-btn" id="btnFullscreen" title="Toàn màn hình (F)">
+        <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        <span class="tooltip">Toàn màn hình (F)</span>
+      </button>
+      <button class="ctrl-btn accent" id="btnNext" title="Người tiếp theo (R)">
+        <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+        <span class="tooltip">Người tiếp theo (R)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Nội dung -->
+  <div class="content">
+    <!-- Cột video -->
+    <div class="video-col">
+      <div class="video-wrap" id="videoWrap">
+        <span class="video-label" id="videoLabel">
+          <span class="rec-dot"></span>
+          <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Camera Trực tiếp</span>
+        </span>
+        <video id="webcam" playsinline autoplay muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="video-warning" id="videoWarning"></div>
+      </div>
+      <!-- Thanh mô phỏng (chỉ hiện khi không có camera) -->
+      <div class="sim-bar hidden" id="simBar">
+        <button class="sim-btn" data-emo="happy"><span class="sim-dot" style="background:var(--happy)"></span> Vui</button>
+        <button class="sim-btn" data-emo="surprised"><span class="sim-dot" style="background:var(--surprised)"></span> Ngạc nhiên</button>
+        <button class="sim-btn" data-emo="angry"><span class="sim-dot" style="background:var(--angry)"></span> Tức giận</button>
+        <button class="sim-btn" data-emo="sad"><span class="sim-dot" style="background:var(--sad)"></span> Buồn</button>
+        <button class="sim-btn" data-emo="neutral"><span class="sim-dot" style="background:var(--neutral)"></span> Bình thường</button>
+      </div>
+      <div class="suggestions" id="suggestions">
+        <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+        <span>Gợi ý: Cười tươi, há to miệng ngạc nhiên hoặc nhíu chặt chân mày</span>
+      </div>
+    </div>
+
+    <!-- Cột thông tin -->
+    <div class="info-col" id="infoCol">
+      <!-- Biểu tượng cảm xúc trung tâm -->
+      <div class="emotion-hero" id="emotionHero">
+        <div class="emoji-wrapper">
+          <div class="emoji-glow" id="emojiGlow"></div>
+          <span class="emoji" id="emojiDisplay"></span>
+        </div>
+        <div class="name" id="emotionName">Bình thường</div>
+        <div class="confidence" id="emotionConf">Độ tin cậy: --</div>
+      </div>
+      <!-- Thanh cảm xúc -->
+      <div class="bars-card">
+        <h3>
+          <span>Phân tích cảm xúc</span>
+          <span style="font-size:9px;color:var(--text3);font-family:var(--mono)">REALTIME</span>
+        </h3>
+        <div id="emotionBars"></div>
+      </div>
+
+      <!-- === Panel Khám phá === -->
+      <div id="panelExplore" class="mode-panel">
+        <div class="explore-tips">
+          <h3>
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="12 6 12 12 16 14"/></svg>
+            <span>Gợi ý thử nghiệm biểu cảm</span>
+          </h3>
+          <div class="tip-cards">
+            <div class="tip-card"><span class="tc-tag tc-happy">Vui</span> Cười thật tươi, nâng cao gò má và hơi nheo đuôi mắt</div>
+            <div class="tip-card"><span class="tc-tag tc-surprised">Ngạc nhiên</span> Há to khuôn miệng thành hình chữ O, nhướng cao cả hai chân mày</div>
+            <div class="tip-card"><span class="tc-tag tc-angry">Tức giận</span> Nhíu chặt 2 đầu chân mày vào nhau, mím môi và nhìn thẳng</div>
+            <div class="tip-card"><span class="tc-tag tc-sad">Buồn bã</span> Nhướng nhẹ 2 góc trong chân mày lên, thả khóe môi chúc xuống</div>
+            <div class="tip-card"><span class="tc-tag tc-test">Thử nghiệm</span> Làm nét mặt "giả vờ" – xem AI có phát hiện được cử động cơ thật không?</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- === Panel Thử thách === -->
+      <div id="panelChallenge" class="mode-panel hidden">
+        <div class="challenge-card" id="challengeCard">
+          <!-- Trước khi bắt đầu -->
+          <div id="chReady">
+            <div class="ch-ready-icon">
+              <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+            <p style="font-size:14px;color:var(--text2);margin-bottom:16px;text-align:center;line-height:1.5">Thể hiện cảm xúc mục tiêu và giữ vững khoảng <strong>1.2 giây</strong> để ghi điểm. Bạn có 60 giây!</p>
+            <button class="ch-btn ch-btn-start" id="btnChStart" style="width:100%;padding:14px;font-size:15px">
+              <svg viewBox="0 0 24 24" width="16" height="16"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>Bắt đầu thử thách</span>
+            </button>
+          </div>
+          <!-- Đang chơi -->
+          <div id="chPlaying" class="hidden">
+            <div class="ch-header">
+              <div class="ch-timer-box">
+                <span class="ch-meta-label">THỜI GIAN</span>
+                <span class="ch-timer" id="chTimer">60</span>
+              </div>
+              <div class="ch-score-box">
+                <span class="ch-meta-label">ĐIỂM SỐ</span>
+                <div class="ch-score"><span id="chScore">0</span></div>
+              </div>
+            </div>
+            <div class="ch-target" id="chTarget">
+              <div class="target-icon-wrap" id="chTargetIconWrap">
+                <span class="target-emoji" id="chTargetEmoji"></span>
+              </div>
+              <span class="target-label" id="chTargetLabel">Vui</span>
+            </div>
+            <div class="ch-hold">
+              <div class="ch-hold-label"><span>Giữ biểu cảm</span> <span id="chHoldPct">0%</span></div>
+              <div class="ch-hold-track"><div class="ch-hold-fill" id="chHoldFill"></div></div>
+            </div>
+            <div class="ch-btns">
+              <button class="ch-btn ch-btn-skip" id="btnChSkip">Bỏ qua</button>
+              <button class="ch-btn ch-btn-skip" id="btnChStop" style="color:var(--angry)">Dừng lại</button>
+            </div>
+          </div>
+          <!-- Kết quả -->
+          <div id="chResult" class="hidden">
+            <div class="ch-result">
+              <div class="final-label">Thử thách kết thúc!</div>
+              <div class="final-score" id="chFinalScore">0</div>
+              <div style="color:var(--text2);font-size:13px;margin-bottom:4px">Số cảm xúc chinh phục: <strong id="chCaptured" style="color:var(--accent)">0</strong></div>
+            </div>
+            <button class="ch-btn ch-btn-start" id="btnChReplay" style="width:100%;margin-top:12px">
+              <svg viewBox="0 0 24 24" width="16" height="16"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Thử lại</span>
+            </button>
+          </div>
+        </div>
+        <!-- Bảng điểm -->
+        <div class="highscores" id="highscores">
+          <h4>
+            <span>Bảng thành tích cao</span>
+            <button id="btnClearHS">Xoá dữ liệu</button>
+          </h4>
+          <div id="hsList"><p style="color:var(--text3);font-size:12px">Chưa có lượt chơi nào</p></div>
+        </div>
+      </div>
+
+      <!-- === Panel Giáo dục === -->
+      <div id="panelEdu" class="mode-panel hidden">
+        <!-- Module 1: Bộ điều khiển Lớp hiển thị AI & Lưới 468 điểm -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <span>Lớp hiển thị thị giác máy tính</span>
+            </div>
+            <span class="tag">468 Keypoints</span>
+          </h3>
+          <label class="edu-toggle">
+            <input type="checkbox" id="chkLandmarks" checked>
+            <span>Bật hiển thị thị giác AI trên khuôn mặt</span>
+          </label>
+          <div class="mesh-pills" id="meshPills">
+            <button class="mesh-pill active" data-filter="all"><span class="pill-dot"></span> Toàn bộ lưới 3D</button>
+            <button class="mesh-pill" data-filter="brows"><span class="pill-dot"></span> Chân mày (AU4)</button>
+            <button class="mesh-pill" data-filter="eyes"><span class="pill-dot"></span> Mắt & Đồng tử (AU5, AU44)</button>
+            <button class="mesh-pill" data-filter="mouth"><span class="pill-dot"></span> Khóe môi & Cười (AU12, AU15)</button>
+          </div>
+        </div>
+
+        <!-- Module 2: Mẹo biểu cảm trước camera -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+              <span>Bí quyết biểu đạt cảm xúc</span>
+            </div>
+            <span class="tag" style="background:rgba(239,68,68,.15);color:var(--angry)">Dễ đạt 100%</span>
+          </h3>
+          <div class="guide-tabs" id="guideTabs">
+            <button class="guide-tab active" data-guide="angry"><span class="guide-tab-indicator angry"></span><span>Tức giận</span></button>
+            <button class="guide-tab" data-guide="sad"><span class="guide-tab-indicator sad"></span><span>Buồn bã</span></button>
+            <button class="guide-tab" data-guide="happy"><span class="guide-tab-indicator happy"></span><span>Vui vẻ</span></button>
+            <button class="guide-tab" data-guide="surprised"><span class="guide-tab-indicator surprised"></span><span>Ngạc nhiên</span></button>
+          </div>
+          <div class="guide-detail" id="guideDetail"></div>
+        </div>
+
+        <!-- Module 3: Phân tích cơ mặt thời gian thực theo nhóm FACS -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span>Quét cơ mặt thời gian thực (FACS)</span>
+            </div>
+            <span class="tag" style="background:rgba(16,185,129,.15);color:#34d399">Live Signals</span>
+          </h3>
+          <div class="zone-grid" id="bsZoneGrid"></div>
+        </div>
+
+        <!-- Module 4: Vì sao AI kết luận? -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Suy luận nhận diện của AI</span>
+            </div>
+            <span class="tag">Decision Logic</span>
+          </h3>
+          <div class="explain-box" id="explainBox">Đang phân tích biểu cảm...</div>
+        </div>
+
+        <!-- Module 5: Bài học & Đạo đức AI -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>Hiểu đúng về AI nhận diện cảm xúc</span>
+            </div>
+            <span class="tag">AI Ethics</span>
+          </h3>
+          <div class="info-cards">
+            <div class="info-card">
+              <span class="ic-num">01</span>
+              <div>
+                <strong>AI chỉ đọc cử động bên ngoài:</strong> Nó đo khoảng cách giữa các điểm mốc (landmarks) chứ không hề biết cảm xúc thật trong tâm trí bạn.
+              </div>
+            </div>
+            <div class="info-card">
+              <span class="ic-num">02</span>
+              <div>
+                <strong>Văn hóa & Thiên lệch (Bias):</strong> Nụ cười hay cái nhíu mày mang ý nghĩa khác nhau ở các nền văn hóa, lứa tuổi và sắc tộc.
+              </div>
+            </div>
+            <div class="info-card">
+              <span class="ic-num">03</span>
+              <div>
+                <strong>Ứng dụng & Rủi ro:</strong> Dùng AI đọc cảm xúc trong tuyển dụng, chấm điểm lớp học hay an ninh có thể dẫn đến đánh giá sai lệch bất công.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Module 6: Câu hỏi thảo luận tương tác -->
+        <div class="edu-section">
+          <h3>
+            <div style="display:flex;align-items:center;gap:7px">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Góc thảo luận & Tư duy phản biện</span>
+            </div>
+            <span class="tag">Discussion</span>
+          </h3>
+          <div class="discuss-cards">
+            <details class="discuss-item" open>
+              <summary>1. Nếu AI nhận sai cảm xúc trong lớp học hoặc phỏng vấn xin việc, hậu quả là gì?</summary>
+              <div class="discuss-ans">Hệ thống có thể đánh giá sai sự chú ý của học sinh, hoặc loại bỏ ứng viên tiềm năng chỉ vì họ có gương mặt nghiêm nghị tự nhiên (Resting Face Bias).</div>
+            </details>
+            <details class="discuss-item">
+              <summary>2. Bạn có đồng ý để camera AI theo dõi biểu cảm của bạn trong trường học không?</summary>
+              <div class="discuss-ans">Hầu hết chuyên gia đạo đức AI khuyến nghị KHÔNG nên, vì xâm phạm quyền riêng tư và tạo tâm lý căng thẳng, buộc con người phải gượng ép cảm xúc.</div>
+            </details>
+            <details class="discuss-item">
+              <summary>3. Làm thế nào để công nghệ AI nhận diện cảm xúc không bị lạm dụng?</summary>
+              <div class="discuss-ans">Cần có quy định pháp lý minh bạch, không đưa ra quyết định tự động ảnh hưởng tới con người, và chỉ dùng với sự đồng thuận rõ ràng.</div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Thanh dưới -->
+  <div class="bottombar">
+    <span id="statusText">Sẵn sàng</span>
+    <span>Phím tắt: F=Toàn màn hình | R=Người mới | D=Debug | M=Âm thanh</span>
+  </div>
+</section>
+
+<!-- ===== MODAL LỖI ===== -->
+<div class="modal-overlay" id="errorModal">
+  <div class="modal-box glass">
+    <div class="modal-icon" id="errIcon">
+      <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    </div>
+    <h2 id="errTitle">Không thể khởi động</h2>
+    <p id="errMsg">Đã xảy ra lỗi.</p>
+    <div class="fix" id="errFix"></div>
+    <div class="modal-btns">
+      <button class="modal-btn modal-btn-primary" id="btnRetry">
+        <svg viewBox="0 0 24 24" width="15" height="15"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>Thử lại</span>
+      </button>
+      <button class="modal-btn modal-btn-secondary" id="btnSim">
+        <span>Chế độ mô phỏng (không camera)</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Confetti -->
+<canvas id="confetti"></canvas>
+
+<!-- ===== DEBUG PANEL ===== -->
+<aside id="debug">
+  <h4>⚙ Debug Panel (D để ẩn)</h4>
+  <div id="debugContent"></div>
+</aside>
+
+<!-- ======================= JAVASCRIPT ======================= -->
+<script type="module">
+'use strict';
+
+// ╔══════════════════════════════════════════════╗
+// ║            CẤU HÌNH (CONFIG)                 ║
+// ║  Chỉnh các giá trị ở đây để tinh chỉnh     ║
+// ║  nhận diện ngay tại hiện trường.             ║
+// ╚══════════════════════════════════════════════╝
+const CONFIG = {
+  // --- Ngưỡng xác nhận cảm xúc (0–1). Đã hạ ngưỡng tức giận & buồn để rất dễ biểu đạt ---
+  THRESHOLDS: { happy: 0.20, surprised: 0.22, angry: 0.16, sad: 0.15 },
+
+  // --- Trọng số tính điểm từng cảm xúc ---
+  WEIGHTS: {
+    happy: { mouthSmile: 0.45, cheekSquint: 0.25, mouthDimple: 0.15, mouthFrown_p: -0.20, browDown_p: -0.15 },
+    surprised: { jawOpen: 0.35, browOuterUp: 0.25, browInnerUp: 0.20, eyeWide: 0.20, browDown_p: -0.15 },
+    angry: { browDown: 0.55, eyeSquint: 0.25, mouthPress: 0.20, noseSneer: 0.20, jawForward: 0.10, mouthSmile_p: -0.35 },
+    sad: { mouthFrown: 0.45, browInnerUp: 0.50, mouthLowerDown: 0.25, mouthShrugLower: 0.15, mouthSmile_p: -0.35, cheekSquint_p: -0.20 }
+  },
+
+  // --- Làm mượt ---
+  EMA_ALPHA: 0.32,           // Hệ số EMA (nhạy hơn, phản hồi nhanh hơn)
+  HYSTERESIS_MS: 240,         // Giữ trạng thái tối thiểu trước khi đổi (ms)
+
+  // --- Hiệu suất ---
+  TARGET_FPS: 20,             // FPS suy luận
+
+  // --- Hiệu chuẩn ---
+  CALIBRATION_MS: 2000,       // Thời gian hiệu chuẩn (ms)
+
+  // --- Thử thách ---
+  CHALLENGE_HOLD_MS: 1200,    // Giữ biểu cảm 1.2s để tính điểm (dễ chơi hơn)
+  CHALLENGE_DURATION: 60,     // Thời gian trò chơi (giây)
+
+  // --- Cảnh báo khuôn mặt ---
+  FACE_TOO_FAR: 0.12,        // Khoảng cách 2 mắt / width < giá trị này = quá xa
+  FACE_TOO_CLOSE: 0.45,      // > giá trị này = quá gần
+  HEAD_TILT_RAD: 0.35,       // Ngưỡng nghiêng đầu (radian)
+  MASK_THRESHOLD: 0.03,      // Nếu tổng mouth blendshapes < giá trị này = nghi khẩu trang
+  NO_FACE_TIMEOUT_MS: 60000, // Tự về màn hình chờ nếu không thấy mặt (ms)
+  MIN_BRIGHTNESS: 45,        // Độ sáng tối thiểu (0–255)
+
+  // --- MediaPipe ---
+  MP_VERSION: '0.10.14',
+};
+
+// ╔════════════════════════════════════════╗
+// ║       ĐỊNH NGHĨA CẢM XÚC             ║
+// ╚════════════════════════════════════════╝
+// ╔════════════════════════════════════════╗
+// ║       ĐỊNH NGHĨA BIỂU CẢM (SVG)        ║
+// ╚════════════════════════════════════════╝
+const EMOTION_SVGS = {
+  happy: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="rgba(251,191,36,.12)" stroke="#fbbf24" stroke-width="2.5"/><path d="M20 26c1.5-2.5 4.5-3.5 7-2" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M44 26c-1.5-2.5-4.5-3.5-7-2" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="24" cy="29" r="2.2" fill="#fbbf24"/><circle cx="40" cy="29" r="2.2" fill="#fbbf24"/><path d="M21 38c3 7 19 7 22 0" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" fill="none"/></svg>`,
+  surprised: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="rgba(249,115,22,.12)" stroke="#f97316" stroke-width="2.5"/><path d="M19 22c2-3 6-3 8-1" stroke="#f97316" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M45 22c-2-3-6-3-8-1" stroke="#f97316" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="24" cy="29" r="3.2" stroke="#f97316" stroke-width="2" fill="none"/><circle cx="40" cy="29" r="3.2" stroke="#f97316" stroke-width="2" fill="none"/><ellipse cx="32" cy="43" rx="6.5" ry="8" stroke="#f97316" stroke-width="2.5" fill="none"/></svg>`,
+  angry: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="rgba(239,68,68,.12)" stroke="#ef4444" stroke-width="2.5"/><path d="M20 24l8 4" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><path d="M44 24l-8 4" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="31" r="2.2" fill="#ef4444"/><circle cx="40" cy="31" r="2.2" fill="#ef4444"/><path d="M23 43h18" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/></svg>`,
+  sad: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="rgba(59,130,246,.12)" stroke="#3b82f6" stroke-width="2.5"/><path d="M20 28c2-2 6-4 8-1" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M44 28c-2-2-6-4-8-1" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="24" cy="32" r="2.2" fill="#3b82f6"/><circle cx="40" cy="32" r="2.2" fill="#3b82f6"/><path d="M22 44c3-5 17-5 20 0" stroke="#3b82f6" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>`,
+  neutral: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="rgba(148,163,184,.1)" stroke="#94a3b8" stroke-width="2.5"/><path d="M20 26h8" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/><path d="M36 26h8" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/><circle cx="24" cy="31" r="2.2" fill="#94a3b8"/><circle cx="40" cy="31" r="2.2" fill="#94a3b8"/><path d="M24 42h16" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/></svg>`
+};
+
+const EMOTIONS = {
+  happy:     { label: 'Vui',        color: '#fbbf24', bg: 'rgba(251,191,36,.12)' },
+  surprised: { label: 'Ngạc nhiên', color: '#f97316', bg: 'rgba(249,115,22,.12)' },
+  angry:     { label: 'Tức giận',   color: '#ef4444', bg: 'rgba(239,68,68,.12)' },
+  sad:       { label: 'Buồn',       color: '#3b82f6', bg: 'rgba(59,130,246,.12)' },
+  neutral:   { label: 'Bình thường',color: '#94a3b8', bg: 'rgba(148,163,184,.1)' },
+};
+
+// Phân nhóm vùng cơ mặt theo hệ thống FACS (Facial Action Coding System)
+const BS_ZONES = [
+  {
+    name: 'Trán & Chân mày',
+    items: [
+      { keys: ['browDownLeft','browDownRight'], label: 'Nhíu mày', au: 'AU4', hint: 'Tức giận / Tập trung' },
+      { keys: ['browInnerUp'], label: 'Nhướng giữa', au: 'AU1', hint: 'Buồn bã / E dè' },
+      { keys: ['browOuterUpLeft','browOuterUpRight'], label: 'Nhướng ngoài', au: 'AU2', hint: 'Ngạc nhiên' }
+    ]
+  },
+  {
+    name: 'Vùng Mắt & Gò má',
+    items: [
+      { keys: ['eyeSquintLeft','eyeSquintRight'], label: 'Nheo mắt', au: 'AU44', hint: 'Cười / Tức giận' },
+      { keys: ['eyeWideLeft','eyeWideRight'], label: 'Mắt mở to', au: 'AU5', hint: 'Kinh ngạc' },
+      { keys: ['cheekSquintLeft','cheekSquintRight'], label: 'Gò má nâng', au: 'AU6', hint: 'Nụ cười chân thật' }
+    ]
+  },
+  {
+    name: 'Khuôn miệng & Môi',
+    items: [
+      { keys: ['mouthSmileLeft','mouthSmileRight'], label: 'Khóe môi nhếch', au: 'AU12', hint: 'Vui vẻ' },
+      { keys: ['mouthFrownLeft','mouthFrownRight'], label: 'Khóe môi trề', au: 'AU15', hint: 'Buồn bã' },
+      { keys: ['mouthPressLeft','mouthPressRight'], label: 'Mím chặt môi', au: 'AU24', hint: 'Căng thẳng / Tức giận' },
+      { keys: ['mouthLowerDownLeft','mouthLowerDownRight'], label: 'Hạ môi dưới', au: 'AU16', hint: 'Mếu máo' }
+    ]
+  },
+  {
+    name: 'Mũi & Xương hàm',
+    items: [
+      { keys: ['jawOpen'], label: 'Há miệng', au: 'AU26', hint: 'Ngạc nhiên' },
+      { keys: ['noseSneerLeft','noseSneerRight'], label: 'Nhăn sống mũi', au: 'AU9', hint: 'Bực bội' }
+    ]
+  }
+];
+
+// Mẹo biểu cảm chi tiết để người trải nghiệm biểu đạt thành công 100%
+const EXPRESSION_GUIDES = {
+  angry: {
+    title: 'Bí quyết biểu đạt Tức Giận cho AI',
+    color: '#ef4444',
+    tips: [
+      '<strong>Nhíu 2 đầu chân mày</strong> kéo sát lại gần nhau (AU4 - tín hiệu quan trọng nhất).',
+      '<strong>Trừng mắt nhìn thẳng</strong> hoặc hơi nheo mi mắt lại (AU44).',
+      '<strong>Hơi mím chặt hai môi</strong> hoặc đẩy nhẹ hàm tới trước (AU24).',
+      '<em>Lưu ý:</em> Cố gắng không mỉm cười vì nụ cười sẽ triệt tiêu điểm tức giận ngay.'
+    ]
+  },
+  sad: {
+    title: 'Bí quyết biểu đạt Buồn Bã cho AI',
+    color: '#3b82f6',
+    tips: [
+      '<strong>Nhướng 2 góc trong chân mày lên</strong> tạo thành hình chữ Bát (AU1).',
+      '<strong>Buông lỏng khóe môi chúc xuống</strong> nhẹ nhàng (AU15).',
+      '<strong>Thả lỏng mi mắt</strong> hoặc hơi hạ thấp tầm nhìn tạo cảm giác ủ rũ.',
+      '<em>Lưu ý:</em> Không cần khóc thật, chỉ cần nhướng nhẹ đầu mày và chúc khóe môi là AI nhận ra ngay.'
+    ]
+  },
+  happy: {
+    title: 'Bí quyết biểu đạt Vui Vẻ cho AI',
+    color: '#fbbf24',
+    tips: [
+      '<strong>Cười tươi kéo khóe miệng</strong> hướng sang hai bên mang tai (AU12).',
+      '<strong>Nâng gò má và nheo nhẹ đuôi mắt</strong> (nụ cười chân thật AU6).'
+    ]
+  },
+  surprised: {
+    title: 'Bí quyết biểu đạt Ngạc Nhiên cho AI',
+    color: '#f97316',
+    tips: [
+      '<strong>Hạ hàm há to miệng</strong> thành hình chữ O (AU26).',
+      '<strong>Nhướng toàn bộ hai chân mày lên cao</strong> và mở to hai mắt (AU1+2, AU5).'
+    ]
+  }
+};
+
+// Nhãn phẳng cũ để tương thích
+const BS_LABELS = [
+  { keys: ['mouthSmileLeft','mouthSmileRight'], label: 'Khóe miệng nhếch' },
+  { keys: ['cheekSquintLeft','cheekSquintRight'], label: 'Gò má nâng' },
+  { keys: ['jawOpen'], label: 'Há miệng' },
+  { keys: ['browInnerUp'], label: 'Lông mày nhướng (giữa)' },
+  { keys: ['browOuterUpLeft','browOuterUpRight'], label: 'Lông mày nhướng (ngoài)' },
+  { keys: ['browDownLeft','browDownRight'], label: 'Lông mày nhíu' },
+  { keys: ['eyeWideLeft','eyeWideRight'], label: 'Mắt mở to' },
+  { keys: ['eyeSquintLeft','eyeSquintRight'], label: 'Mắt nheo' },
+  { keys: ['mouthFrownLeft','mouthFrownRight'], label: 'Khóe miệng trề' },
+  { keys: ['mouthPressLeft','mouthPressRight'], label: 'Mím môi' },
+  { keys: ['noseSneerLeft','noseSneerRight'], label: 'Nhăn mũi' },
+  { keys: ['mouthLowerDownLeft','mouthLowerDownRight'], label: 'Môi dưới hạ' },
+  { keys: ['mouthShrugLower'], label: 'Cong môi dưới' },
+  { keys: ['jawForward'], label: 'Hàm đẩy tới' },
+  { keys: ['mouthDimpleLeft','mouthDimpleRight'], label: 'Lúm đồng tiền' },
+];
+
+// ╔════════════════════════════════════════╗
+// ║         TRẠNG THÁI ỨNG DỤNG           ║
+// ╚════════════════════════════════════════╝
+const state = {
+  screen: 'welcome',       // welcome | loading | calibration | main
+  mode: 'explore',         // explore | challenge | edu
+  simulation: false,       // true = chế độ không camera
+  paused: false,
+  landmarkFilter: 'all',   // all | eyes | mouth | brows
+  activeGuide: 'angry',    // angry | sad | happy | surprised
+  // Camera & model
+  stream: null,
+  faceLandmarker: null,
+  FaceLandmarkerClass: null,
+  DrawingUtilsClass: null,
+  // Cảm xúc
+  rawScores: { happy:0, surprised:0, angry:0, sad:0, neutral:1 },
+  smoothScores: { happy:0, surprised:0, angry:0, sad:0, neutral:1 },
+  currentEmotion: 'neutral',
+  displayEmotion: 'neutral',
+  leaderKey: null,
+  leaderSince: 0,
+  // Hiệu chuẩn
+  baseline: null,
+  calibSamples: [],
+  calibStart: 0,
+  // Blendshape thô
+  rawBS: {},
+  adjustedBS: {},
+  // Cảnh báo
+  warningText: '',
+  lastFaceTime: Date.now(),
+  noFaceTimer: null,
+  brightnessCheckCounter: 0,
+  // Thử thách
+  ch: { active:false, timer:60, target:null, score:0, captured:0, holdStart:0, holdDur:0, interval:null },
+  highScores: [],
+  // Debug
+  debugOn: false,
+  fps: 0, frameCount: 0, fpsTime: 0,
+  // Âm thanh
+  muted: false,
+  audioCtx: null,
+  // Landmarks
+  showLandmarks: false,
+  // Vòng lặp
+  lastInferTime: 0,
+};
+
+// ╔════════════════════════════════════════╗
+// ║         THAM CHIẾU DOM                 ║
+// ╚════════════════════════════════════════╝
+const $ = id => document.getElementById(id);
+const dom = {
+  welcome: $('welcome'), loading: $('loading'), calibration: $('calibration'), main: $('main'),
+  btnStart: $('btnStart'), loadingText: $('loadingText'), loadingSub: $('loadingSub'),
+  calibRing: $('calibRing'), calibStatus: $('calibStatus'),
+  webcam: $('webcam'), overlay: $('overlay'), videoWrap: $('videoWrap'),
+  videoLabel: $('videoLabel'), videoWarning: $('videoWarning'),
+  simBar: $('simBar'), suggestions: $('suggestions'),
+  emojiDisplay: $('emojiDisplay'), emotionName: $('emotionName'),
+  emotionConf: $('emotionConf'), emotionHero: $('emotionHero'), emojiGlow: $('emojiGlow'),
+  emotionBars: $('emotionBars'),
+  panelExplore: $('panelExplore'), panelChallenge: $('panelChallenge'), panelEdu: $('panelEdu'),
+  chReady: $('chReady'), chPlaying: $('chPlaying'), chResult: $('chResult'),
+  chTimer: $('chTimer'), chScore: $('chScore'),
+  chTargetEmoji: $('chTargetEmoji'), chTargetLabel: $('chTargetLabel'),
+  chHoldPct: $('chHoldPct'), chHoldFill: $('chHoldFill'),
+  chFinalScore: $('chFinalScore'), chCaptured: $('chCaptured'),
+  hsList: $('hsList'),
+  chkLandmarks: $('chkLandmarks'), bsZoneGrid: $('bsZoneGrid'),
+  guideDetail: $('guideDetail'), guideTabs: $('guideTabs'), meshPills: $('meshPills'),
+  explainBox: $('explainBox'),
+  errorModal: $('errorModal'), errIcon: $('errIcon'), errTitle: $('errTitle'),
+  errMsg: $('errMsg'), errFix: $('errFix'),
+  debug: $('debug'), debugContent: $('debugContent'),
+  confetti: $('confetti'), statusText: $('statusText'),
+  btnMute: $('btnMute'), btnNext: $('btnNext'),
+};
+
+// Tạo thanh cảm xúc với chỉ báo màu sắc hiện đại
+const EMO_KEYS = ['happy','surprised','angry','sad','neutral'];
+EMO_KEYS.forEach(k => {
+  const e = EMOTIONS[k];
+  const row = document.createElement('div');
+  row.className = 'bar-row';
+  row.innerHTML = `
+    <span class="bar-dot" style="background:${e.color};color:${e.color}"></span>
+    <span class="bar-label">${e.label}</span>
+    <div class="bar-track"><div class="bar-fill" id="barFill_${k}" style="width:${k==='neutral'?'100':'0'}%;background:${e.color}"></div></div>
+    <span class="bar-pct" id="barPct_${k}">${k==='neutral'?'100':'0'}%</span>
+  `;
+  dom.emotionBars.appendChild(row);
+});
+
+// ╔════════════════════════════════════════╗
+// ║           HỆ THỐNG ÂM THANH           ║
+// ╚════════════════════════════════════════╝
+const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function initAudio() {
+  if (state.audioCtx) return;
+  try { state.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+}
+
+function playTone(freq, dur, type='sine', vol=0.25) {
+  if (state.muted || !state.audioCtx) return;
+  try {
+    const osc = state.audioCtx.createOscillator();
+    const g = state.audioCtx.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    g.gain.setValueAtTime(vol, state.audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + dur);
+    osc.connect(g); g.connect(state.audioCtx.destination);
+    osc.start(); osc.stop(state.audioCtx.currentTime + dur);
+  } catch(e) {}
+}
+
+function playSuccess() { playTone(523,.1); setTimeout(()=>playTone(659,.1),100); setTimeout(()=>playTone(784,.2),200); }
+function playNewTarget() { playTone(440,.12); }
+function playGameOver() { playTone(392,.25); setTimeout(()=>playTone(523,.25),180); setTimeout(()=>playTone(659,.35),360); }
+
+// ╔════════════════════════════════════════╗
+// ║             CONFETTI                   ║
+// ╚════════════════════════════════════════╝
+const confettiColors = ['#fbbf24','#f97316','#ef4444','#3b82f6','#818cf8','#a78bfa','#34d399','#f472b6'];
+let confettiParticles = [], confettiRunning = false;
+const confCtx = dom.confetti.getContext('2d');
+
+function resizeConfetti() { dom.confetti.width = window.innerWidth; dom.confetti.height = window.innerHeight; }
+window.addEventListener('resize', resizeConfetti); resizeConfetti();
+
+function burstConfetti(count=50) {
+  if (prefersReduced) return;
+  const cx = dom.confetti.width / 2, cy = dom.confetti.height * 0.35;
+  for (let i = 0; i < count; i++) {
+    confettiParticles.push({
+      x: cx + (Math.random()-.5)*300, y: cy,
+      vx: (Math.random()-.5)*14, vy: Math.random()*-10 - 4,
+      r: Math.random()*360, rs: (Math.random()-.5)*12,
+      w: Math.random()*10+5, h: Math.random()*6+3,
+      c: confettiColors[Math.floor(Math.random()*confettiColors.length)],
+      g: .28+Math.random()*.15, o: 1, d: .006+Math.random()*.006
+    });
+  }
+  if (!confettiRunning) { confettiRunning = true; animConfetti(); }
+}
+
+function animConfetti() {
+  confCtx.clearRect(0, 0, dom.confetti.width, dom.confetti.height);
+  confettiParticles = confettiParticles.filter(p => p.o > 0);
+  for (const p of confettiParticles) {
+    p.x += p.vx; p.vy += p.g; p.y += p.vy; p.vx *= .99; p.r += p.rs; p.o -= p.d;
+    confCtx.save(); confCtx.translate(p.x, p.y); confCtx.rotate(p.r*Math.PI/180);
+    confCtx.globalAlpha = Math.max(0, p.o); confCtx.fillStyle = p.c;
+    confCtx.fillRect(-p.w/2, -p.h/2, p.w, p.h); confCtx.restore();
+  }
+  if (confettiParticles.length > 0) requestAnimationFrame(animConfetti);
+  else { confettiRunning = false; confCtx.clearRect(0,0,dom.confetti.width,dom.confetti.height); }
+}
+
+// ╔════════════════════════════════════════╗
+// ║         QUẢN LÝ MÀN HÌNH             ║
+// ╚════════════════════════════════════════╝
+function showScreen(name) {
+  state.screen = name;
+  window.scrollTo(0, 0);
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+  ['welcome','loading','calibration','main'].forEach(s => {
+    const el = dom[s];
+    if (s === name) el.classList.add('active');
+    else el.classList.remove('active');
+  });
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  dom.panelExplore.classList.toggle('hidden', mode !== 'explore');
+  dom.panelChallenge.classList.toggle('hidden', mode !== 'challenge');
+  dom.panelEdu.classList.toggle('hidden', mode !== 'edu');
+  // Dừng thử thách khi chuyển tab
+  if (mode !== 'challenge' && state.ch.active) stopChallenge();
+  if (mode === 'edu') {
+    // Tự động bật lưới điểm khuôn mặt để trải nghiệm trực quan ngay
+    state.showLandmarks = true;
+    dom.chkLandmarks.checked = true;
+    updateEduPanel(state.adjustedBS || {}, state.displayEmotion || 'neutral');
+  } else {
+    state.showLandmarks = dom.chkLandmarks.checked;
+    if (!state.showLandmarks) {
+      const ctx = dom.overlay.getContext('2d');
+      ctx.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+    }
+  }
+}
+
+function showError(title, msg, fix) {
+  dom.errTitle.textContent = title;
+  dom.errMsg.textContent = msg;
+  dom.errFix.textContent = fix || '';
+  dom.errFix.classList.toggle('hidden', !fix);
+  dom.errorModal.classList.add('show');
+}
+
+function hideError() { dom.errorModal.classList.remove('show'); }
+
+// ╔════════════════════════════════════════╗
+// ║          KHỞI TẠO CAMERA              ║
+// ╚════════════════════════════════════════╝
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false
+    });
+    state.stream = stream;
+    dom.webcam.srcObject = stream;
+    await new Promise((res, rej) => { dom.webcam.onloadeddata = res; dom.webcam.onerror = rej; });
+    // Đặt kích thước canvas overlay = kích thước video thực tế
+    dom.overlay.width = dom.webcam.videoWidth;
+    dom.overlay.height = dom.webcam.videoHeight;
+    return true;
+  } catch (err) {
+    let title = 'Lỗi camera', msg = '', fix = '';
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      title = 'Chưa cấp quyền camera';
+      msg = 'Trình duyệt chặn quyền truy cập camera.';
+      fix = 'Cách khắc phục: Nhấn vào biểu tượng 🔒 trên thanh địa chỉ → Cho phép Camera → Tải lại trang.';
+    } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+      title = 'Không tìm thấy camera';
+      msg = 'Thiết bị không có webcam hoặc webcam đang bị sử dụng bởi ứng dụng khác.';
+      fix = 'Hãy kiểm tra webcam đã cắm chưa, hoặc đóng ứng dụng khác đang dùng camera.';
+    } else {
+      msg = `Lỗi: ${err.message || err.name}`;
+      fix = 'Thử tải lại trang hoặc dùng trình duyệt Chrome/Edge phiên bản mới nhất.';
+    }
+    showError(title, msg, fix);
+    return false;
+  }
+}
+
+function stopCamera() {
+  if (state.stream) { state.stream.getTracks().forEach(t => t.stop()); state.stream = null; }
+  dom.webcam.srcObject = null;
+}
+
+// ╔════════════════════════════════════════╗
+// ║       KHỞI TẠO MEDIAPIPE              ║
+// ╚════════════════════════════════════════╝
+async function loadMediaPipe() {
+  dom.loadingText.textContent = 'Đang tải thư viện AI...';
+  // Thử tải module từ local trước, rồi CDN
+  const cdnBase = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${CONFIG.MP_VERSION}`;
+  const modulePaths = ['./vision_bundle.mjs', cdnBase + '/vision_bundle.mjs'];
+  let vision = null;
+  for (const p of modulePaths) {
+    try {
+      vision = await import(p);
+      console.log('Đã tải MediaPipe module từ:', p);
+      break;
+    } catch(e) { console.warn('Không tải được module từ', p, e); }
+  }
+  if (!vision || !vision.FaceLandmarker || !vision.FilesetResolver) {
+    throw new Error('Không thể tải thư viện MediaPipe Tasks Vision. Kiểm tra kết nối mạng hoặc file local.');
+  }
+  const { FaceLandmarker, FilesetResolver, DrawingUtils } = vision;
+  state.FaceLandmarkerClass = FaceLandmarker;
+  state.DrawingUtilsClass = DrawingUtils || null;
+
+  // Tải model – xác định model path trước
+  dom.loadingText.textContent = 'Đang kiểm tra mô hình...';
+  const modelPaths = [
+    './face_landmarker.task',
+    'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+  ];
+  let modelPath = null;
+  for (const mp of modelPaths) {
+    try {
+      const r = await fetch(mp, { method: 'HEAD' });
+      if (r.ok) { modelPath = mp; console.log('Model từ:', mp); break; }
+    } catch(e) { console.warn('Model không khả dụng tại', mp); }
+  }
+  if (!modelPath) throw new Error('Không thể tải mô hình nhận diện khuôn mặt. Kiểm tra kết nối mạng.');
+
+  // Thử từng đường dẫn WASM + tạo FaceLandmarker
+  // FilesetResolver.forVisionTasks() KHÔNG validate path ngay - nó chỉ lưu.
+  // Lỗi chỉ phát sinh khi FaceLandmarker.createFromOptions() thực sự tải WASM.
+  // => Phải thử tạo FaceLandmarker ngay với mỗi WASM path để biết path nào hoạt động.
+  const wasmPaths = [cdnBase + '/wasm', './wasm'];
+  const delegates = ['GPU', 'CPU'];
+  let lastError = null;
+
+  for (const wp of wasmPaths) {
+    dom.loadingText.textContent = 'Đang tải WASM runtime...';
+    let fileset;
+    try {
+      fileset = await FilesetResolver.forVisionTasks(wp);
+      console.log('FilesetResolver OK từ:', wp);
+    } catch(e) {
+      console.warn('FilesetResolver lỗi từ', wp, e);
+      continue;
+    }
+
+    for (const delegate of delegates) {
+      dom.loadingText.textContent = `Đang khởi tạo mô hình (${delegate})...`;
+      try {
+        state.faceLandmarker = await FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: modelPath, delegate },
+          outputFaceBlendshapes: true,
+          runningMode: 'VIDEO',
+          numFaces: 1,
+        });
+        console.log(`FaceLandmarker khởi tạo thành công (${delegate}) với WASM từ:`, wp);
+        dom.loadingText.textContent = 'Sẵn sàng!';
+        return; // Thành công – thoát hàm
+      } catch(e) {
+        console.warn(`${delegate} thất bại với WASM từ ${wp}:`, e);
+        lastError = e;
+      }
+    }
+  }
+
+  // Nếu tất cả đều thất bại
+  throw new Error(
+    'Không thể khởi tạo mô hình AI. ' +
+    (lastError ? String(lastError.message || lastError) + '. ' : '') +
+    'Thử tải lại trang (Ctrl+Shift+R) hoặc dùng Chrome/Edge mới nhất.'
+  );
+}
+
+// ╔════════════════════════════════════════╗
+// ║        XỬ LÝ BLENDSHAPE              ║
+// ╚════════════════════════════════════════╝
+// Chuyển mảng categories thành object { name: score }
+function bsToMap(categories) {
+  const m = {};
+  for (const c of categories) m[c.categoryName] = c.score;
+  return m;
+}
+
+// Trừ baseline (giữ 35% tự nhiên để không triệt tiêu các cử động cơ mặt tức giận/buồn)
+function adjustBS(raw, baseline) {
+  if (!baseline) return { ...raw };
+  const adj = {};
+  for (const k in raw) adj[k] = Math.max(0, raw[k] - (baseline[k] || 0) * 0.65);
+  return adj;
+}
+
+// Tiện ích: trung bình 2 giá trị
+function avg2(a, b) { return ((a||0) + (b||0)) / 2; }
+function get(bs, k) { return bs[k] || 0; }
+
+// ╔════════════════════════════════════════╗
+// ║       PHÂN LOẠI CẢM XÚC              ║
+// ╚════════════════════════════════════════╝
+function classifyEmotion(bs) {
+  const scores = {};
+
+  const smile = avg2(get(bs,'mouthSmileLeft'), get(bs,'mouthSmileRight'));
+  const cheek = avg2(get(bs,'cheekSquintLeft'), get(bs,'cheekSquintRight'));
+  const dimple = avg2(get(bs,'mouthDimpleLeft'), get(bs,'mouthDimpleRight'));
+  const jaw = get(bs,'jawOpen');
+  const browInUp = get(bs,'browInnerUp');
+  const browOutUp = avg2(get(bs,'browOuterUpLeft'), get(bs,'browOuterUpRight'));
+  const eyeWide = avg2(get(bs,'eyeWideLeft'), get(bs,'eyeWideRight'));
+  const eyeSquint = avg2(get(bs,'eyeSquintLeft'), get(bs,'eyeSquintRight'));
+
+  // Tinh chỉnh độ nhạy:
+  // Khuếch đại nhíu mày (browDown) x 2.2 để phát hiện Tức giận rất nhạy
+  const rawBrowDown = avg2(get(bs,'browDownLeft'), get(bs,'browDownRight'));
+  const browDownBoost = Math.min(1, rawBrowDown * 2.2);
+
+  // Khuếch đại khóe môi trề (mouthFrown) x 2.5 & hạ môi để phát hiện Buồn rất nhạy
+  const rawFrown = avg2(get(bs,'mouthFrownLeft'), get(bs,'mouthFrownRight'));
+  const mouthFrownBoost = Math.min(1, rawFrown * 2.5);
+  const mouthLower = avg2(get(bs,'mouthLowerDownLeft'), get(bs,'mouthLowerDownRight'));
+  const mouthPress = avg2(get(bs,'mouthPressLeft'), get(bs,'mouthPressRight'));
+  const noseSneer = avg2(get(bs,'noseSneerLeft'), get(bs,'noseSneerRight'));
+
+  // 1. Vui (Happy)
+  scores.happy = Math.max(0, Math.min(1,
+    0.45 * smile +
+    0.25 * cheek +
+    0.15 * dimple -
+    0.25 * rawFrown -
+    0.20 * rawBrowDown
+  ));
+
+  // 2. Ngạc nhiên (Surprised)
+  scores.surprised = Math.max(0, Math.min(1,
+    0.35 * jaw +
+    0.25 * browOutUp +
+    0.20 * browInUp +
+    0.20 * eyeWide -
+    0.20 * rawBrowDown
+  ));
+
+  // 3. Tức giận (Angry) - Nhạy và dễ đạt:
+  // Nhíu 2 đầu lông mày vào giữa (browDown) + nheo mắt + mím môi/nhăn mũi
+  scores.angry = Math.max(0, Math.min(1,
+    0.55 * browDownBoost +
+    0.25 * eyeSquint +
+    0.20 * mouthPress +
+    0.20 * noseSneer +
+    0.10 * get(bs,'jawForward') -
+    0.35 * smile -
+    0.25 * browOutUp
+  ));
+
+  // 4. Buồn (Sad) - Nhạy và dễ đạt:
+  // Đầu chân mày nhướng vào giữa (hình chữ Bát AU1) + khóe môi chúc xuống (AU15)
+  const sadBrowShape = Math.max(0, (browInUp * 1.6) - (browOutUp * 0.6));
+  scores.sad = Math.max(0, Math.min(1,
+    0.50 * sadBrowShape +
+    0.45 * mouthFrownBoost +
+    0.25 * mouthLower +
+    0.15 * get(bs,'mouthShrugLower') +
+    0.15 * eyeSquint -
+    0.35 * smile -
+    0.20 * cheek
+  ));
+
+  // Tìm cảm xúc dẫn đầu
+  let best = 'neutral', bestScore = 0;
+  for (const k of ['happy','surprised','angry','sad']) {
+    if (scores[k] >= CONFIG.THRESHOLDS[k] && scores[k] > bestScore) {
+      bestScore = scores[k];
+      best = k;
+    }
+  }
+
+  // Điểm "bình thường"
+  scores.neutral = Math.max(0, 1 - bestScore);
+  if (best === 'neutral') scores.neutral = 1;
+
+  return { scores, best, bestScore };
+}
+
+// ╔════════════════════════════════════════╗
+// ║     LÀM MƯỢT (EMA + HYSTERESIS)      ║
+// ╚════════════════════════════════════════╝
+function smoothScores(raw) {
+  const a = CONFIG.EMA_ALPHA;
+  for (const k of EMO_KEYS) {
+    state.smoothScores[k] = a * (raw[k]||0) + (1-a) * (state.smoothScores[k]||0);
+  }
+}
+
+function applyHysteresis(best) {
+  const now = Date.now();
+  if (best !== state.leaderKey) {
+    state.leaderKey = best;
+    state.leaderSince = now;
+  }
+  if (best !== state.displayEmotion && (now - state.leaderSince) >= CONFIG.HYSTERESIS_MS) {
+    state.displayEmotion = best;
+  }
+  return state.displayEmotion;
+}
+
+// ╔════════════════════════════════════════╗
+// ║            HIỆU CHUẨN                 ║
+// ╚════════════════════════════════════════╝
+function startCalibration() {
+  showScreen('calibration');
+  state.baseline = null;
+  state.calibSamples = [];
+  state.calibStart = Date.now();
+  dom.calibStatus.textContent = 'Giữ yên gương mặt...';
+  requestAnimationFrame(calibLoop);
+}
+
+function calibLoop() {
+  if (state.screen !== 'calibration') return;
+  const elapsed = Date.now() - state.calibStart;
+  const pct = Math.min(1, elapsed / CONFIG.CALIBRATION_MS);
+
+  // Cập nhật vòng tròn tiến trình
+  dom.calibRing.style.transform = `rotate(${pct * 360}deg)`;
+  dom.calibStatus.textContent = `Đang hiệu chuẩn... ${Math.round(pct*100)}%`;
+
+  // Chạy suy luận để lấy blendshape
+  if (state.faceLandmarker && dom.webcam.readyState >= 2) {
+    try {
+      const result = state.faceLandmarker.detectForVideo(dom.webcam, performance.now());
+      if (result.faceBlendshapes && result.faceBlendshapes.length > 0) {
+        state.calibSamples.push(bsToMap(result.faceBlendshapes[0].categories));
+      }
+    } catch(e) {}
+  }
+
+  if (pct >= 1) {
+    // Tính trung bình baseline
+    if (state.calibSamples.length > 5) {
+      state.baseline = {};
+      const n = state.calibSamples.length;
+      for (const sample of state.calibSamples) {
+        for (const k in sample) {
+          state.baseline[k] = (state.baseline[k] || 0) + sample[k] / n;
+        }
+      }
+      dom.calibStatus.textContent = '✅ Hiệu chuẩn thành công!';
+    } else {
+      dom.calibStatus.textContent = '⚠️ Ít dữ liệu – sử dụng mặc định';
+      state.baseline = null;
+    }
+    setTimeout(() => {
+      showScreen('main');
+      state.lastFaceTime = Date.now();
+      resetNoFaceTimer();
+    }, 600);
+    return;
+  }
+  requestAnimationFrame(calibLoop);
+}
+
+// ╔════════════════════════════════════════╗
+// ║    PHÂN TÍCH KHUÔN MẶT (CẢNH BÁO)   ║
+// ╚════════════════════════════════════════╝
+function analyzeFace(landmarks, bs) {
+  const warnings = [];
+  if (!landmarks || landmarks.length < 468) return warnings;
+
+  // Khoảng cách 2 mắt (landmark 33 = mắt phải ngoài, 263 = mắt trái ngoài)
+  const eyeR = landmarks[33], eyeL = landmarks[263];
+  const eyeDist = Math.abs(eyeL.x - eyeR.x);
+  if (eyeDist < CONFIG.FACE_TOO_FAR) warnings.push('Khoảng cách quá xa — hãy đến gần camera hơn');
+  else if (eyeDist > CONFIG.FACE_TOO_CLOSE) warnings.push('Khoảng cách quá gần — hãy lùi xa camera một chút');
+
+  // Nghiêng đầu (góc giữa 2 mắt)
+  const tilt = Math.atan2(eyeL.y - eyeR.y, eyeL.x - eyeR.x);
+  if (Math.abs(tilt) > CONFIG.HEAD_TILT_RAD) warnings.push('Góc nhìn bị nghiêng — hãy giữ thẳng đầu');
+
+  // Yaw - nghiêng ngang (mũi so với giữa 2 mắt)
+  const noseTip = landmarks[1];
+  const eyeMidX = (eyeL.x + eyeR.x) / 2;
+  const yawRatio = Math.abs(noseTip.x - eyeMidX) / Math.max(eyeDist, .01);
+  if (yawRatio > 0.35) warnings.push('Góc mặt bị lệch — hãy nhìn thẳng vào camera');
+
+  // Phát hiện khẩu trang (tổng các blendshape miệng rất thấp)
+  if (bs) {
+    const mouthSum = avg2(get(bs,'mouthSmileLeft'),get(bs,'mouthSmileRight')) +
+      avg2(get(bs,'mouthFrownLeft'),get(bs,'mouthFrownRight')) +
+      get(bs,'jawOpen') + avg2(get(bs,'mouthPressLeft'),get(bs,'mouthPressRight'));
+    if (mouthSum < CONFIG.MASK_THRESHOLD) warnings.push('Phát hiện có thể đang che mặt hoặc đeo khẩu trang');
+  }
+
+  return warnings;
+}
+
+// Kiểm tra độ sáng (chạy mỗi ~30 frame)
+const brightCanvas = document.createElement('canvas');
+brightCanvas.width = 32; brightCanvas.height = 24;
+const brightCtx = brightCanvas.getContext('2d', { willReadFrequently: true });
+
+function checkBrightness() {
+  try {
+    brightCtx.drawImage(dom.webcam, 0, 0, 32, 24);
+    const d = brightCtx.getImageData(0, 0, 32, 24).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += (d[i] + d[i+1] + d[i+2]) / 3;
+    return sum / (d.length / 4);
+  } catch(e) { return 128; }
+}
+
+// Hẹn giờ tự về màn hình chờ nếu không thấy mặt
+function resetNoFaceTimer() {
+  if (state.noFaceTimer) clearTimeout(state.noFaceTimer);
+  state.noFaceTimer = setTimeout(() => {
+    if (state.screen === 'main' && Date.now() - state.lastFaceTime > CONFIG.NO_FACE_TIMEOUT_MS) {
+      resetForNextPerson();
+    }
+  }, CONFIG.NO_FACE_TIMEOUT_MS + 1000);
+}
+
+// ╔════════════════════════════════════════╗
+// ║        VÒNG LẶP SUY LUẬN CHÍNH       ║
+// ╚════════════════════════════════════════╝
+function mainLoop(timestamp) {
+  requestAnimationFrame(mainLoop);
+  if (state.screen !== 'main' || state.paused || state.simulation) return;
+  if (!state.faceLandmarker || dom.webcam.readyState < 2) return;
+
+  // Giới hạn FPS suy luận
+  const minInterval = 1000 / CONFIG.TARGET_FPS;
+  if (timestamp - state.lastInferTime < minInterval) return;
+  state.lastInferTime = timestamp;
+
+  // FPS counter
+  state.frameCount++;
+  if (timestamp - state.fpsTime >= 1000) {
+    state.fps = state.frameCount;
+    state.frameCount = 0;
+    state.fpsTime = timestamp;
+  }
+
+  // Chạy suy luận
+  let result;
+  try {
+    result = state.faceLandmarker.detectForVideo(dom.webcam, performance.now());
+  } catch(e) { return; }
+
+  const overlayCtx = dom.overlay.getContext('2d');
+  overlayCtx.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+
+  // Không thấy mặt
+  if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
+    setWarning('Vui lòng nhìn thẳng vào khung hình camera');
+    // Nếu quá lâu không có mặt, đếm thời gian
+    if (Date.now() - state.lastFaceTime > CONFIG.NO_FACE_TIMEOUT_MS) {
+      resetForNextPerson();
+    }
+    return;
+  }
+
+  state.lastFaceTime = Date.now();
+  resetNoFaceTimer();
+
+  const landmarks = result.faceLandmarks[0];
+
+  // Vẽ landmarks nếu bật (chế độ giáo dục)
+  if (state.showLandmarks) drawLandmarks(overlayCtx, landmarks);
+
+  // Lấy blendshapes
+  if (!result.faceBlendshapes || result.faceBlendshapes.length === 0) return;
+  const rawBS = bsToMap(result.faceBlendshapes[0].categories);
+  state.rawBS = rawBS;
+  const adjBS = adjustBS(rawBS, state.baseline);
+  state.adjustedBS = adjBS;
+
+  // Cảnh báo khuôn mặt
+  const warnings = analyzeFace(landmarks, rawBS);
+  // Kiểm tra độ sáng mỗi ~30 frame
+  state.brightnessCheckCounter++;
+  if (state.brightnessCheckCounter >= 30) {
+    state.brightnessCheckCounter = 0;
+    const b = checkBrightness();
+    if (b < CONFIG.MIN_BRIGHTNESS) warnings.unshift('Ánh sáng yếu — hãy bật thêm đèn hoặc đổi góc ngồi');
+  }
+  setWarning(warnings.length > 0 ? warnings[0] : '');
+
+  // Phân loại cảm xúc
+  const { scores, best, bestScore } = classifyEmotion(adjBS);
+  state.rawScores = scores;
+  smoothScores(scores);
+  const displayed = applyHysteresis(best);
+
+  // Cập nhật giao diện
+  updateEmotionUI(displayed, state.smoothScores);
+
+  // Cập nhật thử thách
+  if (state.ch.active) updateChallenge(displayed);
+
+  // Cập nhật giáo dục
+  if (state.mode === 'edu') updateEduPanel(adjBS, displayed);
+
+  // Cập nhật debug
+  if (state.debugOn) updateDebug(rawBS, adjBS, scores);
+}
+
+// ╔════════════════════════════════════════╗
+// ║         CẬP NHẬT GIAO DIỆN           ║
+// ╚════════════════════════════════════════╝
+function updateEmotionUI(emotion, scores) {
+  const e = EMOTIONS[emotion] || EMOTIONS.neutral;
+  dom.emojiDisplay.innerHTML = EMOTION_SVGS[emotion] || EMOTION_SVGS.neutral;
+  if (dom.emojiGlow) dom.emojiGlow.style.background = e.color;
+  dom.emotionName.textContent = e.label;
+  dom.emotionName.style.color = e.color;
+  dom.emotionHero.style.background = e.bg;
+
+  // Viền video đổi màu
+  dom.videoWrap.style.borderColor = e.color;
+
+  // Độ tin cậy
+  const conf = emotion === 'neutral' ? scores.neutral : scores[emotion];
+  dom.emotionConf.textContent = `Độ tin cậy: ${Math.round(conf * 100)}%`;
+
+  // Thanh phần trăm
+  for (const k of EMO_KEYS) {
+    const pct = Math.round((state.smoothScores[k] || 0) * 100);
+    const fill = document.getElementById('barFill_' + k);
+    const txt = document.getElementById('barPct_' + k);
+    if (fill) fill.style.width = pct + '%';
+    if (txt) txt.textContent = pct + '%';
+  }
+}
+
+function setWarning(text) {
+  state.warningText = text;
+  dom.videoWarning.textContent = text;
+  dom.videoWarning.classList.toggle('show', !!text);
+}
+
+// ╔════════════════════════════════════════╗
+// ║          VẼ LANDMARKS                  ║
+// ╚════════════════════════════════════════╝
+function drawLandmarks(ctx, landmarks) {
+  if (!landmarks || landmarks.length === 0) return;
+  const w = dom.overlay.width, h = dom.overlay.height;
+  const filter = state.landmarkFilter || 'all';
+
+  // Tính toán khung bao quanh mặt (bounding box)
+  let minX = 1, maxX = 0, minY = 1, maxY = 0;
+  for (let i = 0; i < landmarks.length; i++) {
+    const p = landmarks[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const padX = (maxX - minX) * 0.12;
+  const padY = (maxY - minY) * 0.12;
+  const bx = Math.max(0, (minX - padX) * w);
+  const by = Math.max(0, (minY - padY) * h);
+  const bw = Math.min(w - bx, (maxX - minX + padX * 2) * w);
+  const bh = Math.min(h - by, (maxY - minY + padY * 2) * h);
+
+  // 1. Góc khung ngắm công nghệ cao theo màu cảm xúc hiện tại
+  const currentEmo = state.displayEmotion || 'neutral';
+  const emoInfo = EMOTIONS[currentEmo] || EMOTIONS.neutral;
+  const cLen = Math.min(bw, bh) * 0.15;
+  ctx.strokeStyle = emoInfo.color;
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  // 4 góc
+  ctx.beginPath(); ctx.moveTo(bx, by + cLen); ctx.lineTo(bx, by); ctx.lineTo(bx + cLen, by); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx + bw - cLen, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + cLen); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx, by + bh - cLen); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + cLen, by + bh); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx + bw - cLen, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - cLen); ctx.stroke();
+
+  // 2. Nhãn trạng thái AI trên đỉnh khung ngắm
+  ctx.save();
+  ctx.font = 'bold 12px Inter, system-ui, sans-serif';
+  const confPct = Math.round((state.smoothScores[currentEmo] || 0) * 100);
+  const tagText = `AI VISION • ${emoInfo.label.toUpperCase()} (${confPct}%)`;
+  const tagW = ctx.measureText(tagText).width + 16;
+  ctx.fillStyle = 'rgba(11, 17, 32, 0.88)';
+  ctx.fillRect(bx, Math.max(4, by - 26), tagW, 22);
+  ctx.strokeStyle = emoInfo.color;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx, Math.max(4, by - 26), tagW, 22);
+  ctx.fillStyle = emoInfo.color;
+  ctx.fillText(tagText, bx + 8, Math.max(19, by - 10));
+  ctx.restore();
+
+  // 3. Điểm Landmark (Toàn bộ 468 điểm nếu filter == all)
+  if (filter === 'all') {
+    ctx.fillStyle = 'rgba(0, 230, 255, 0.40)';
+    for (let i = 0; i < landmarks.length; i++) {
+      const p = landmarks[i];
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Viền khuôn mặt (Face Oval)
+    const faceOvalIdx = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109,10];
+    ctx.strokeStyle = 'rgba(129, 140, 248, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < faceOvalIdx.length; i++) {
+      const p = landmarks[faceOvalIdx[i]];
+      if (i === 0) ctx.moveTo(p.x * w, p.y * h);
+      else ctx.lineTo(p.x * w, p.y * h);
+    }
+    ctx.stroke();
+
+    // Sống mũi
+    const noseIdx = [168, 6, 197, 195, 5, 4, 1, 19, 94, 2];
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    noseIdx.forEach((li, i) => {
+      const p = landmarks[li];
+      if (i === 0) ctx.moveTo(p.x * w, p.y * h); else ctx.lineTo(p.x * w, p.y * h);
+    });
+    ctx.stroke();
+  }
+
+  // 4. Viền mắt & Đồng tử (Vẽ nếu filter == all hoặc filter == eyes)
+  if (filter === 'all' || filter === 'eyes') {
+    const isFocused = filter === 'eyes';
+    const leftEyeIdx = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246,33];
+    const rightEyeIdx = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398,362];
+    [leftEyeIdx, rightEyeIdx].forEach(idx => {
+      ctx.strokeStyle = isFocused ? '#10b981' : 'rgba(52, 211, 153, 0.7)';
+      ctx.lineWidth = isFocused ? 2.2 : 1.2;
+      ctx.beginPath();
+      idx.forEach((li, i) => {
+        const p = landmarks[li];
+        if (i === 0) ctx.moveTo(p.x * w, p.y * h);
+        else ctx.lineTo(p.x * w, p.y * h);
+      });
+      ctx.stroke();
+    });
+
+    // Con ngươi / tâm mắt
+    if (landmarks[468] && landmarks[473]) {
+      [landmarks[468], landmarks[473]].forEach(p => {
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(p.x * w, p.y * h, isFocused ? 4.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+        if (isFocused) {
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(p.x * w, p.y * h, 9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+    }
+  }
+
+  // 5. Viền môi (Vẽ nếu filter == all hoặc filter == mouth)
+  if (filter === 'all' || filter === 'mouth') {
+    const isFocused = filter === 'mouth';
+    const lipsIdx = [61,146,91,181,84,17,314,405,321,375,291,308,324,318,402,317,14,87,178,88,95,78,61];
+    ctx.strokeStyle = isFocused ? '#f43f5e' : 'rgba(244, 114, 182, 0.75)';
+    ctx.lineWidth = isFocused ? 2.2 : 1.2;
+    ctx.beginPath();
+    lipsIdx.forEach((li, i) => {
+      const p = landmarks[li];
+      if (i === 0) ctx.moveTo(p.x * w, p.y * h);
+      else ctx.lineTo(p.x * w, p.y * h);
+    });
+    ctx.stroke();
+  }
+
+  // 6. Viền lông mày (Vẽ nếu filter == all hoặc filter == brows)
+  if (filter === 'all' || filter === 'brows') {
+    const isFocused = filter === 'brows';
+    const browL = [70,63,105,66,107,55,65,52,53,46,70];
+    const browR = [300,293,334,296,336,285,295,282,283,276,300];
+    [browL, browR].forEach(idx => {
+      ctx.strokeStyle = isFocused ? '#fbbf24' : 'rgba(251, 191, 36, 0.75)';
+      ctx.lineWidth = isFocused ? 2.5 : 1.2;
+      ctx.beginPath();
+      idx.forEach((li, i) => {
+        const p = landmarks[li];
+        if (i === 0) ctx.moveTo(p.x * w, p.y * h);
+        else ctx.lineTo(p.x * w, p.y * h);
+      });
+      ctx.stroke();
+    });
+
+    // Nếu đang focus chân mày: vẽ đường nối 2 đầu mày (vector nhíu mày AU4)
+    if (isFocused && landmarks[55] && landmarks[285]) {
+      const p1 = landmarks[55], p2 = landmarks[285];
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(p1.x * w, p1.y * h);
+      ctx.lineTo(p2.x * w, p2.y * h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+}
+
+// ╔════════════════════════════════════════╗
+// ║        CHẾ ĐỘ THỬ THÁCH              ║
+// ╚════════════════════════════════════════╝
+function startChallenge() {
+  state.ch.active = true;
+  state.ch.timer = CONFIG.CHALLENGE_DURATION;
+  state.ch.score = 0;
+  state.ch.captured = 0;
+  state.ch.holdStart = 0;
+  state.ch.holdDur = 0;
+  dom.chReady.classList.add('hidden');
+  dom.chResult.classList.add('hidden');
+  dom.chPlaying.classList.remove('hidden');
+  dom.chScore.textContent = '0';
+  setNewTarget();
+  // Bộ đếm thời gian
+  state.ch.interval = setInterval(() => {
+    state.ch.timer--;
+    dom.chTimer.textContent = state.ch.timer;
+    if (state.ch.timer <= 0) endChallenge();
+  }, 1000);
+  dom.chTimer.textContent = state.ch.timer;
+}
+
+function setNewTarget() {
+  const choices = ['happy','surprised','angry','sad'].filter(e => e !== state.ch.target);
+  state.ch.target = choices[Math.floor(Math.random() * choices.length)];
+  state.ch.holdStart = 0; state.ch.holdDur = 0;
+  const e = EMOTIONS[state.ch.target];
+  dom.chTargetEmoji.innerHTML = EMOTION_SVGS[state.ch.target] || '';
+  dom.chTargetLabel.textContent = e.label;
+  dom.chTargetLabel.style.color = e.color;
+  dom.chHoldFill.style.width = '0%';
+  dom.chHoldPct.textContent = '0%';
+  playNewTarget();
+}
+
+function updateChallenge(currentEmotion) {
+  if (!state.ch.active) return;
+  const now = Date.now();
+  if (currentEmotion === state.ch.target) {
+    if (!state.ch.holdStart) state.ch.holdStart = now;
+    state.ch.holdDur = now - state.ch.holdStart;
+    const pct = Math.min(100, (state.ch.holdDur / CONFIG.CHALLENGE_HOLD_MS) * 100);
+    dom.chHoldFill.style.width = pct + '%';
+    dom.chHoldPct.textContent = Math.round(pct) + '%';
+    if (state.ch.holdDur >= CONFIG.CHALLENGE_HOLD_MS) {
+      // Thành công!
+      const bonus = Math.max(0, Math.round(50 * (1 - (state.ch.holdDur - CONFIG.CHALLENGE_HOLD_MS) / 3000)));
+      state.ch.score += 100 + bonus;
+      state.ch.captured++;
+      dom.chScore.textContent = state.ch.score;
+      dom.emojiDisplay.classList.add('anim-celebrate');
+      setTimeout(() => dom.emojiDisplay.classList.remove('anim-celebrate'), 500);
+      playSuccess();
+      burstConfetti(40);
+      setNewTarget();
+    }
+  } else {
+    state.ch.holdStart = 0; state.ch.holdDur = 0;
+    dom.chHoldFill.style.width = '0%';
+    dom.chHoldPct.textContent = '0%';
+  }
+}
+
+function endChallenge() {
+  state.ch.active = false;
+  clearInterval(state.ch.interval);
+  dom.chPlaying.classList.add('hidden');
+  dom.chResult.classList.remove('hidden');
+  dom.chFinalScore.textContent = state.ch.score;
+  dom.chCaptured.textContent = state.ch.captured;
+  if (state.ch.score > 0) {
+    state.highScores.push(state.ch.score);
+    state.highScores.sort((a,b) => b-a);
+    if (state.highScores.length > 10) state.highScores.length = 10;
+    updateHighScores();
+    burstConfetti(70);
+  }
+  playGameOver();
+}
+
+function stopChallenge() {
+  state.ch.active = false;
+  clearInterval(state.ch.interval);
+  dom.chPlaying.classList.add('hidden');
+  dom.chReady.classList.remove('hidden');
+  dom.chResult.classList.add('hidden');
+}
+
+function updateHighScores() {
+  if (state.highScores.length === 0) {
+    dom.hsList.innerHTML = '<p style="color:var(--text3);font-size:12px">Chưa có điểm nào</p>';
+    return;
+  }
+  dom.hsList.innerHTML = state.highScores.slice(0,5).map((s, i) =>
+    `<div class="hs-row"><span class="rank">#${i+1}</span><span>${s} điểm</span></div>`
+  ).join('');
+}
+
+// ╔════════════════════════════════════════╗
+// ║       CHẾ ĐỘ GIÁO DỤC                ║
+// ╚════════════════════════════════════════╝
+function renderExpressionGuide(guideKey) {
+  state.activeGuide = guideKey;
+  const g = EXPRESSION_GUIDES[guideKey] || EXPRESSION_GUIDES.angry;
+  if (dom.guideDetail) {
+    dom.guideDetail.style.borderLeftColor = g.color;
+    dom.guideDetail.innerHTML = `
+      <div style="font-weight:700;color:${g.color};display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <span style="width:8px;height:8px;border-radius:50%;background:${g.color};box-shadow:0 0 6px ${g.color}"></span>
+        <span>${g.title}</span>
+      </div>
+      <ul>
+        ${g.tips.map(t => `<li>${t}</li>`).join('')}
+      </ul>
+    `;
+  }
+  // Đánh dấu tab active
+  document.querySelectorAll('.guide-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.guide === guideKey);
+  });
+}
+
+function updateEduPanel(adjBS, emotion) {
+  // 1. Cập nhật bảng cơ mặt theo nhóm FACS
+  if (dom.bsZoneGrid) {
+    dom.bsZoneGrid.innerHTML = BS_ZONES.map(zone => {
+      const rows = zone.items.map(item => {
+        const val = item.keys.reduce((s, k) => s + (adjBS[k] || 0), 0) / item.keys.length;
+        const pct = Math.round(val * 100);
+        const isActive = pct >= 8;
+        let barColor = 'var(--accent)';
+        if (pct >= 30) barColor = '#ef4444';
+        else if (pct >= 16) barColor = '#fbbf24';
+        else if (pct >= 8) barColor = '#34d399';
+
+        return `
+          <div class="bs-item">
+            <span class="bs-name" style="${isActive ? 'color:var(--text);font-weight:600' : ''}">
+              ${item.label}
+              <span class="bs-au">${item.au}</span>
+            </span>
+            <div class="bs-bar">
+              <div class="bs-fill" style="width:${Math.max(2, pct)}%;background:${isActive ? barColor : 'rgba(255,255,255,0.08)'}"></div>
+            </div>
+            <span class="bs-val" style="color:${isActive ? barColor : 'var(--text3)'}">${pct}%</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="zone-card">
+          <div class="zone-title">
+            <span>${zone.name}</span>
+          </div>
+          <div class="bs-sublist">${rows}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // 2. Cập nhật chi tiết hướng dẫn biểu cảm
+  if (!dom.guideDetail.innerHTML) {
+    renderExpressionGuide(state.activeGuide || 'angry');
+  }
+
+  // 3. Giải thích logic suy luận của AI
+  const e = EMOTIONS[emotion] || EMOTIONS.neutral;
+  
+  // Thu thập các cơ đang kích hoạt mạnh
+  const activeMuscles = [];
+  BS_ZONES.forEach(z => {
+    z.items.forEach(it => {
+      const v = it.keys.reduce((s, k) => s + (adjBS[k] || 0), 0) / it.keys.length;
+      if (v >= 0.08) {
+        activeMuscles.push({ label: it.label, au: it.au, pct: Math.round(v * 100) });
+      }
+    });
+  });
+  activeMuscles.sort((a,b) => b.pct - a.pct);
+
+  if (emotion === 'neutral' || activeMuscles.length === 0) {
+    dom.explainBox.innerHTML = `
+      <div style="font-weight:700;color:var(--accent);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">
+        <span>AI INFERENCE ENGINE</span>
+        <span class="tag">468 Điểm mốc & 52 Nhóm cơ</span>
+      </div>
+      <div style="font-size:12px;line-height:1.55;color:var(--text2)">
+        Các nhóm cơ cử động chính (nhíu mày, khóe miệng, mở hàm) đều đang ở <strong>trạng thái cân bằng thả lỏng</strong> (dưới ngưỡng kích hoạt) &rarr; Kết luận nhận diện: <strong style="color:var(--neutral)">${e.label}</strong>.
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:var(--text3)">
+        Chọn các thẻ phía trên để xem gợi ý biểu đạt từng cảm xúc cực kỳ chuẩn xác.
+      </div>
+    `;
+  } else {
+    const muscleTags = activeMuscles.slice(0, 3).map(m =>
+      `<span style="display:inline-block;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.06);font-size:11px;margin:2px 4px 2px 0;border:1px solid rgba(255,255,255,.08)">
+        <strong>${m.label}</strong> (${m.au}: ${m.pct}%)
+      </span>`
+    ).join('');
+
+    dom.explainBox.innerHTML = `
+      <div style="font-weight:700;color:${e.color};margin-bottom:6px;display:flex;align-items:center;gap:8px">
+        <span style="width:8px;height:8px;border-radius:50%;background:${e.color};box-shadow:0 0 6px ${e.color}"></span>
+        <span>AI kết luận nhận diện: ${e.label}</span>
+      </div>
+      <div style="font-size:12px;line-height:1.55;margin-bottom:6px;color:var(--text2)">
+        Tín hiệu cơ mặt phát hiện: ${muscleTags}
+      </div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:var(--text3);line-height:1.5">
+        <strong>Ghi chú công nghệ:</strong> AI đo đạc các cử động vật lý trên bề mặt biểu cảm, hoàn toàn không biết được suy nghĩ hay cảm xúc nội tâm thực sự.
+      </div>
+    `;
+  }
+}
+
+// ╔════════════════════════════════════════╗
+// ║          CHẾ ĐỘ MÔ PHỎNG             ║
+// ╚════════════════════════════════════════╝
+const SIM_PRESETS = {
+  happy: { mouthSmileLeft:.7, mouthSmileRight:.7, cheekSquintLeft:.5, cheekSquintRight:.5, mouthDimpleLeft:.3, mouthDimpleRight:.3 },
+  surprised: { jawOpen:.7, browOuterUpLeft:.6, browOuterUpRight:.6, browInnerUp:.6, eyeWideLeft:.5, eyeWideRight:.5 },
+  angry: { browDownLeft:.6, browDownRight:.6, eyeSquintLeft:.4, eyeSquintRight:.4, mouthPressLeft:.3, mouthPressRight:.3, noseSneerLeft:.3, noseSneerRight:.3 },
+  sad: { mouthFrownLeft:.5, mouthFrownRight:.5, browInnerUp:.5, mouthLowerDownLeft:.3, mouthLowerDownRight:.3 },
+  neutral: {}
+};
+
+function activateSimulation() {
+  state.simulation = true;
+  hideError();
+  showScreen('main');
+  dom.webcam.style.display = 'none';
+  dom.simBar.classList.remove('hidden');
+  dom.videoLabel.innerHTML = '<span class="sim-dot" style="background:var(--accent)"></span> Chế độ mô phỏng';
+  dom.videoWrap.style.background = 'linear-gradient(135deg, var(--bg2), var(--bg3))';
+  dom.videoWrap.innerHTML = `
+    <span class="video-label"><span class="sim-dot" style="background:var(--accent)"></span> Chế độ mô phỏng</span>
+    <div style="text-align:center;padding:40px;color:var(--text2)">
+      <div style="width:60px;height:60px;margin:0 auto 16px;border-radius:18px;background:rgba(99,102,241,.12);color:var(--accent);display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 24 24" width="30" height="30" stroke="currentColor" fill="none" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      </div>
+      <p style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px">Mô phỏng tín hiệu khuôn mặt</p>
+      <p style="font-size:13px;color:var(--text3);line-height:1.5">Chọn cảm xúc bên dưới để xem cách AI nhận diện và tính toán các chỉ số FACS</p>
+    </div>
+    <div class="video-warning" id="videoWarning"></div>
+  `;
+  setSimEmotion('neutral');
+}
+
+function setSimEmotion(emoKey) {
+  const bs = SIM_PRESETS[emoKey] || {};
+  state.adjustedBS = bs;
+  const { scores, best } = classifyEmotion(bs);
+  state.rawScores = scores;
+  // Trong chế độ mô phỏng: gán trực tiếp thay vì dùng EMA để hiển thị tức thì
+  for (const k of EMO_KEYS) state.smoothScores[k] = scores[k] || 0;
+  state.displayEmotion = emoKey;
+  state.leaderKey = emoKey;
+  updateEmotionUI(emoKey, state.smoothScores);
+  if (state.mode === 'edu') updateEduPanel(bs, emoKey);
+  // Đánh dấu nút active
+  document.querySelectorAll('.sim-btn').forEach(b => b.classList.toggle('active', b.dataset.emo === emoKey));
+}
+
+// ╔════════════════════════════════════════╗
+// ║           BẢNG DEBUG                   ║
+// ╚════════════════════════════════════════╝
+function updateDebug(rawBS, adjBS, scores) {
+  const lines = [];
+  lines.push(`<h4>Hiệu suất</h4>`);
+  lines.push(dRow('FPS suy luận', state.fps));
+  lines.push(dRow('Có baseline', state.baseline ? 'Có' : 'Không'));
+  lines.push(dRow('Chế độ', state.mode));
+
+  lines.push(`<h4>Điểm cảm xúc (smoothed)</h4>`);
+  for (const k of EMO_KEYS) {
+    const s = state.smoothScores[k] || 0;
+    const th = CONFIG.THRESHOLDS[k] || '-';
+    lines.push(dRow(EMOTIONS[k].label, `${(s*100).toFixed(1)}% (ngưỡng: ${typeof th==='number'?(th*100).toFixed(0)+'%':th})`));
+    lines.push(`<div class="d-bar"><div class="d-bar-fill" style="width:${s*100}%;background:${EMOTIONS[k].color}"></div></div>`);
+  }
+  lines.push(dRow('Hiển thị', EMOTIONS[state.displayEmotion].label));
+
+  lines.push(`<h4>Blendshape thô (top 10)</h4>`);
+  const sorted = Object.entries(rawBS).sort((a,b) => b[1]-a[1]).slice(0, 10);
+  for (const [k,v] of sorted) {
+    lines.push(dRow(k, (v*100).toFixed(1)+'%'));
+  }
+
+  dom.debugContent.innerHTML = lines.join('');
+}
+
+function dRow(k, v) { return `<div class="d-row"><span class="d-k">${k}</span><span class="d-v">${v}</span></div>`; }
+
+// ╔════════════════════════════════════════╗
+// ║      NGƯỜI TIẾP THEO / RESET          ║
+// ╚════════════════════════════════════════╝
+function resetForNextPerson() {
+  // Dừng thử thách nếu đang chạy
+  if (state.ch.active) stopChallenge();
+  // Xoá baseline
+  state.baseline = null;
+  state.calibSamples = [];
+  // Reset cảm xúc
+  state.smoothScores = { happy:0, surprised:0, angry:0, sad:0, neutral:1 };
+  state.displayEmotion = 'neutral';
+  state.leaderKey = null;
+  state.currentEmotion = 'neutral';
+  updateEmotionUI('neutral', state.smoothScores);
+
+  if (state.simulation) {
+    // Trong chế độ mô phỏng, quay về welcome
+    showScreen('welcome');
+    state.simulation = false;
+  } else {
+    // Quay lại hiệu chuẩn
+    startCalibration();
+  }
+}
+
+// ╔════════════════════════════════════════╗
+// ║           PHÍM TẮT & ÂM THANH         ║
+// ╚════════════════════════════════════════╝
+function toggleMute() {
+  initAudio();
+  state.muted = !state.muted;
+  dom.btnMute.innerHTML = state.muted 
+    ? '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span class="tooltip">Bật âm thanh (M)</span>'
+    : '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span class="tooltip">Tắt âm thanh (M)</span>';
+}
+
+document.addEventListener('keydown', e => {
+  const key = e.key.toUpperCase();
+  if (key === 'F') {
+    e.preventDefault();
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(()=>{});
+  }
+  if (key === 'R') { e.preventDefault(); resetForNextPerson(); }
+  if (key === 'D') { e.preventDefault(); state.debugOn = !state.debugOn; dom.debug.classList.toggle('show', state.debugOn); }
+  if (key === 'M') {
+    e.preventDefault();
+    toggleMute();
+  }
+});
+
+// ╔════════════════════════════════════════╗
+// ║         SỰ KIỆN GIAO DIỆN            ║
+// ╚════════════════════════════════════════╝
+// Nút bắt đầu
+dom.btnStart.addEventListener('click', async () => {
+  initAudio();
+  showScreen('loading');
+  try {
+    await loadMediaPipe();
+    const camOk = await startCamera();
+    if (!camOk) return; // lỗi đã hiển thị
+    startCalibration();
+    requestAnimationFrame(mainLoop);
+  } catch(err) {
+    console.error('Lỗi khởi tạo:', err);
+    showError(
+      'Không thể tải mô hình AI',
+      err.message || 'Đã xảy ra lỗi khi tải thư viện.',
+      'Kiểm tra kết nối mạng. Nếu chạy offline, đảm bảo đã tải đủ file (xem hướng dẫn đầu file).'
+    );
+  }
+});
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => setMode(btn.dataset.mode));
+});
+
+// Nút người tiếp theo
+dom.btnNext.addEventListener('click', resetForNextPerson);
+
+// Nút tắt tiếng
+dom.btnMute.addEventListener('click', toggleMute);
+
+// Nút toàn màn hình
+$('btnFullscreen').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(()=>{});
+});
+
+// Thử thách
+$('btnChStart').addEventListener('click', startChallenge);
+$('btnChSkip').addEventListener('click', () => { if (state.ch.active) setNewTarget(); });
+$('btnChStop').addEventListener('click', endChallenge);
+$('btnChReplay').addEventListener('click', startChallenge);
+$('btnClearHS').addEventListener('click', () => { state.highScores = []; updateHighScores(); });
+
+// Toggle landmarks
+dom.chkLandmarks.addEventListener('change', () => {
+  state.showLandmarks = dom.chkLandmarks.checked;
+  if (!state.showLandmarks) {
+    const ctx = dom.overlay.getContext('2d');
+    ctx.clearRect(0, 0, dom.overlay.width, dom.overlay.height);
+  }
+});
+
+// Bộ chọn lớp hiển thị Lưới 3D
+if (dom.meshPills) {
+  dom.meshPills.addEventListener('click', e => {
+    const btn = e.target.closest('.mesh-pill');
+    if (!btn) return;
+    document.querySelectorAll('.mesh-pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.landmarkFilter = btn.dataset.filter || 'all';
+  });
+}
+
+// Bộ chọn mẹo biểu cảm
+if (dom.guideTabs) {
+  dom.guideTabs.addEventListener('click', e => {
+    const btn = e.target.closest('.guide-tab');
+    if (!btn) return;
+    renderExpressionGuide(btn.dataset.guide);
+  });
+}
+
+// Nút mô phỏng
+$('btnSim').addEventListener('click', activateSimulation);
+$('btnRetry').addEventListener('click', async () => {
+  hideError();
+  showScreen('loading');
+  try {
+    if (!state.faceLandmarker) await loadMediaPipe();
+    const camOk = await startCamera();
+    if (!camOk) return;
+    startCalibration();
+    requestAnimationFrame(mainLoop);
+  } catch(err) {
+    showError('Vẫn không thể khởi động', err.message, 'Hãy thử chế độ mô phỏng.');
+  }
+});
+
+// Simulation buttons
+document.querySelectorAll('.sim-btn').forEach(btn => {
+  btn.addEventListener('click', () => setSimEmotion(btn.dataset.emo));
+});
+
+// Tạm dừng khi tab ẩn
+document.addEventListener('visibilitychange', () => { state.paused = document.hidden; });
+
+// Dọn dẹp khi đóng
+window.addEventListener('beforeunload', () => { stopCamera(); });
+
+// ╔════════════════════════════════════════╗
+// ║         KHỞI ĐỘNG BAN ĐẦU             ║
+// ╚════════════════════════════════════════╝
+updateEmotionUI('neutral', state.smoothScores);
+renderExpressionGuide('angry');
+showScreen('welcome');
+dom.statusText.textContent = 'Sẵn sàng';
+</script>
+</body>
+</html>
